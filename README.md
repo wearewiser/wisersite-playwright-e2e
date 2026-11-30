@@ -95,6 +95,22 @@ npm run test:retry -- tests/e2e-wisersite/source-to-hire/hire-distribution.spec.
 A test that only passes on its retry is reported as **flaky** (not passed) in the console and
 HTML report, and its retry attempt records a trace (`trace: 'on-first-retry'`). CI keeps 2 retries.
 
+## When the tests run
+
+**Today:** the suite is run as a regression check after each deployment manually. Deployments happen
+on **Wednesdays and Fridays**, and the full suite is run against the deployed app after each
+one.
+
+**Planned:** deployments will become automatic through CI/CD, and the tests will run in the
+pipeline on every automatic deployment:
+
+1. The CI/CD pipeline deploys to the development environment.
+2. When that deployment job succeeds, it triggers a separate **e2e tests** job.
+3. The e2e tests job runs this suite against the newly deployed development environment.
+
+The e2e tests are their own job, separate from the deployment job, which only starts them
+once the deployment to development has succeeded.
+
 ## Adding a new widget's coverage
 
 1. Add a repository under `src/db/repositories/wisersite/<widget>.repository.ts` querying the
