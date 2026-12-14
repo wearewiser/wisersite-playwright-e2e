@@ -9,3 +9,11 @@ import type { Locator } from '@playwright/test';
 export function widgetCard(heading: Locator): Locator {
   return heading.locator('xpath=ancestor::*[count(.//h3) = 1][last()]');
 }
+
+/**
+ * A page section's card from its `<h2>`: the outermost ancestor holding only this one `<h2>`
+ * (same rule as `widgetCard`, for pages whose sections use level-2 headings).
+ */
+export function sectionCard(heading: Locator): Locator {
+  return heading.locator('xpath=ancestor::*[count(.//h2) = 1][last()]');
+}

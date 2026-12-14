@@ -3,6 +3,7 @@ import { wisersiteEnv } from '../config/wisersite.env';
 import { TenantSqlClient } from '../db/wisersite-db-client';
 import { SourceToHireRepository } from '../db/repositories/wisersite/source-to-hire.repository';
 import { HiresTrendRepository } from '../db/repositories/wisersite/hires-trend.repository';
+import { ContentGenerationRepository } from '../db/repositories/wisersite/content-generation.repository';
 import { CandidatePipelineRepository } from '../db/repositories/wisersite/candidate-pipeline.repository';
 import { RecruitmentFunnelRepository } from '../db/repositories/wisersite/recruitment-funnel.repository';
 import { WidgetRequestTracker } from '../network/wisersite/widget-request-tracker';
@@ -10,6 +11,8 @@ import { AdminLoginPage } from '../pages/wisersite/admin-login.page';
 import { RecruitmentFunnelPage } from '../pages/wisersite/recruitment-funnel.page';
 import { SourceToHirePage } from '../pages/wisersite/source-to-hire.page';
 import { CandidatePipelinePage } from '../pages/wisersite/candidate-pipeline.page';
+import { ContentGenerationPage } from '../pages/wisersite/content-generation.page';
+import { ContentHomePage } from '../pages/wisersite/content-home.page';
 
 type WorkerFixtures = {
   tenantSql: TenantSqlClient;
@@ -17,6 +20,7 @@ type WorkerFixtures = {
   hiresTrendRepository: HiresTrendRepository;
   candidatePipelineRepository: CandidatePipelineRepository;
   recruitmentFunnelRepository: RecruitmentFunnelRepository;
+  contentGenerationRepository: ContentGenerationRepository;
 };
 
 type TestFixtures = {
@@ -29,6 +33,10 @@ type TestFixtures = {
   candidatePipelinePage: CandidatePipelinePage;
   /** The Recruitment Funnel board, opened (epic WP23-61). */
   recruitmentFunnelPage: RecruitmentFunnelPage;
+  /** Content → Generate (epic WP23-73), opened as the Demo tenant. */
+  contentGenerationPage: ContentGenerationPage;
+  /** The Content home page (/ai-content), not opened: tests go there when they need it. */
+  contentHomePage: ContentHomePage;
 };
 
 /**
@@ -75,6 +83,13 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     { scope: 'worker' },
   ],
 
+  contentGenerationRepository: [
+    async ({ tenantSql }, use) => {
+      await use(new ContentGenerationRepository(tenantSql));
+    },
+    { scope: 'worker' },
+  ],
+
   widgetRequests: async ({ page }, use) => {
     await use(new WidgetRequestTracker(page));
   },
@@ -104,6 +119,16 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     const recruitmentFunnelPage = new RecruitmentFunnelPage(adminPage);
     await recruitmentFunnelPage.goto();
     await use(recruitmentFunnelPage);
+  },
+
+  contentGenerationPage: async ({ adminPage }, use) => {
+    const contentGenerationPage = new ContentGenerationPage(adminPage);
+    await contentGenerationPage.goto();
+    await use(contentGenerationPage);
+  },
+
+  contentHomePage: async ({ adminPage }, use) => {
+    await use(new ContentHomePage(adminPage));
   },
 });
 

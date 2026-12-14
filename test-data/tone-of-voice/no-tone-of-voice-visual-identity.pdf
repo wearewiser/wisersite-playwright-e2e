@@ -1,0 +1,61 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Length 1316 >>
+stream
+BT
+/F1 11 Tf
+14 TL
+50 790 Td
+(Harbourline Logistics - Visual Identity Standards \(v2.1\)) Tj T*
+() Tj T*
+(1. Logo) Tj T*
+(Primary logo: navy wordmark with the harbour-light symbol on the left.) Tj T*
+(Clear space: at least the height of the letter H on every side.) Tj T*
+(Minimum size: 24 mm wide in print, 120 px wide on screen.) Tj T*
+(Do not rotate, stretch, recolour or add effects to the logo.) Tj T*
+() Tj T*
+(2. Colour palette) Tj T*
+(Harbour Navy  #0B2545   RGB 11 37 69    CMYK 100 80 30 50) Tj T*
+(Signal Orange #F26419   RGB 242 100 25  CMYK 0 70 95 0) Tj T*
+(Fog Grey      #E5E8EC   RGB 229 232 236 CMYK 8 5 4 0) Tj T*
+(Use Navy for backgrounds, Orange for highlights only \(max 10% of a layout\).) Tj T*
+() Tj T*
+(3. Typography) Tj T*
+(Headings: Montserrat Bold, 28/34 pt. Body: Source Sans 3 Regular, 11/15 pt.) Tj T*
+(Captions: Source Sans 3 Italic, 9/12 pt. Never use more than two weights per page.) Tj T*
+() Tj T*
+(4. Grid and imagery) Tj T*
+(12-column grid, 24 px gutters, 48 px outer margins on A4 and web layouts.) Tj T*
+(Photography: daylight, real depots and vehicles, no stock models, no filters.) Tj T*
+(Icons: 2 px line weight, rounded corners, Harbour Navy on Fog Grey.) Tj T*
+() Tj T*
+(5. File formats) Tj T*
+(Supply logos as SVG and PNG at 1x and 2x. Print artwork as PDF/X-4.) Tj T*
+ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000000311 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1679
+%%EOF
