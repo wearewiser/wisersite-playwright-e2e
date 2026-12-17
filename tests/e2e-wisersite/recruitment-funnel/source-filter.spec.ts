@@ -1,5 +1,4 @@
 import { expect, test } from '../../../src/fixtures/wisersite.fixtures';
-import { KNOWN_DEFECTS } from '../../../src/constants/wisersite/known-defects.constants';
 import {
   CHARTED_SOURCES,
   FUNNEL_COPY,
@@ -14,11 +13,7 @@ import {
   expectedStagePanels,
   stageButtonValues,
 } from '../../../src/expectations/wisersite/recruitment-funnel.expectations';
-import {
-  details,
-  markKnownDefect,
-  markLimitedByData,
-} from '../../../src/utils/playwright/test-annotations';
+import { details, markLimitedByData } from '../../../src/utils/playwright/test-annotations';
 import { resolveGlobalPreset } from '../../../src/utils/wisersite/date-window';
 import { loadExpectedFunnel } from '../../../src/utils/wisersite/funnel-oracle';
 
@@ -177,13 +172,7 @@ test.describe('WP23-307 filter by source', () => {
 
       await funnel.clickSource(ORGANIC.label);
       await expect(funnel.chip(ORGANIC.label)).toHaveAttribute('aria-pressed', 'true');
-      try {
-        await expect(funnel.detail.root).toHaveAccessibleName(`Full stage detail: ${label}`);
-      } catch (error) {
-        if ((await funnel.detail.root.count()) === 0)
-          markKnownDefect(KNOWN_DEFECTS.funnelChipUnpins);
-        throw error;
-      }
+      await expect(funnel.detail.root).toHaveAccessibleName(`Full stage detail: ${label}`);
       await expect
         .poll(async () => categoryRows(await funnel.detail.readSourcePerformance([ORGANIC.label])))
         .toEqual(

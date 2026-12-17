@@ -59,7 +59,8 @@ test.describe('WP23-157 Hire Distribution', () => {
         await expect
           .poll(() => widget.readSegments(), { timeout: WIDGET_TIMEOUT_MS })
           .toEqual(expected);
-        // The resting centre readout is the total number of hires.
+        // The resting centre readout is the total number of hires (pointer off the chart).
+        await widget.moveMouseAway();
         await expect(widget.centreText(formatLocaleCount(totalHires(bySource)))).toBeVisible();
       },
     );

@@ -4,14 +4,20 @@ import {
   GLOBAL_PRESETS,
   WIDGET_TIMEOUT_MS,
 } from '../../../src/constants/wisersite/source-to-hire.constants';
+import { SUSPECTED_DEFECTS } from '../../../src/constants/wisersite/known-defects.constants';
 import {
+  centreCaptionMatches,
   expectedCentreReadout,
   expectedHoverEmphasis,
   expectedRejectionReasons,
   pastMonthWhereRejectionCapMatters,
 } from '../../../src/expectations/wisersite/rejection-reasons.expectations';
 import { CandidatePipelinePage } from '../../../src/pages/wisersite/candidate-pipeline.page';
-import { details, markLimitedByData } from '../../../src/utils/playwright/test-annotations';
+import {
+  details,
+  markLimitedByData,
+  markSuspectedDefect,
+} from '../../../src/utils/playwright/test-annotations';
 import {
   latestQuietWindow,
   localTodayIso,
@@ -26,7 +32,9 @@ import {
  * date filter, with AC 1.1.1 the period's total rejections in the centre and AC 1.1.2 the top 6
  * categories (AC 1.1.2.1 all of them when there are 1–5, AC 1.1.2.2 "no data" when there are
  * none); AC 1.2 hovering a segment greys out the others (AC 1.2.1) and shows its name, count and
- * % of the period's total in the centre (AC 1.2.2); AC 1.3 shown within 1 s.
+ * % of the period's total in the centre (AC 1.2.2); AC 1.3 shown within 1 s. Since WP23-622
+ * the categories are the ATS's own reason names, the rest as "All Others" (with WP23-617: every
+ * share of all the period's rejections).
  *
  * A period's rejections are its applications rejected by the period's end (WP23-328 rule,
  * settling D-2). Test plan S-94-*.
@@ -126,7 +134,7 @@ test.describe('WP23-94 Rejection Reasons', () => {
     details({
       ac: ['WP23-94 AC 1.2', 'WP23-94 AC 1.2.2'],
       title: 'Hovering a segment shows that reason’s count, share and name',
-      what: 'Over the last 12 months, hovers each segment and checks the figures in the centre against the database.',
+      what: 'Over the last 12 months, hovers each segment and checks the count, share and name in the centre against the database (a long name may be shortened with “…”).',
     }),
     async ({ candidatePipelinePage, candidatePipelineRepository }) => {
       const { rejectionReasons } = candidatePipelinePage;
@@ -144,14 +152,27 @@ test.describe('WP23-94 Rejection Reasons', () => {
         .poll(() => rejectionReasons.readReading(), { timeout: WIDGET_TIMEOUT_MS })
         .toEqual(expected);
 
+      // AC 1.2.2: the count, then "<share> · <name>", a long name cut with "…" (WP23-622 AC5).
+      const wrong: { category: string; caption: string; share: string }[] = [];
       for (const [index, { category }] of expected!.categories.entries()) {
         await test.step(`hover "${category}"`, async () => {
+          const want = expectedCentreReadout(expected!, category);
           await rejectionReasons.hoverSegment(index);
           await expect
-            .poll(() => rejectionReasons.readCentreReadout())
-            .toEqual(expectedCentreReadout(expected!, category));
+            .poll(async () => (await rejectionReasons.readCentreReadout())?.value)
+            .toBe(want.value);
+          const caption = (await rejectionReasons.readCentreReadout())?.caption ?? '';
+          const share = want.caption.split(' · ')[0]!;
+          if (!centreCaptionMatches(caption, share, category))
+            wrong.push({ category, caption, share });
         });
       }
+      console.log('Centre captions that differ: %o', wrong);
+      // Labelled only when every wrong caption is the share alone, the name dropped.
+      if (wrong.length > 0 && wrong.every((w) => w.caption === w.share)) {
+        markSuspectedDefect(SUSPECTED_DEFECTS.rejectionCentreDropsLongNames);
+      }
+      expect(wrong, 'segments whose centre caption is not "<share> · <name or name…>"').toEqual([]);
     },
   );
 

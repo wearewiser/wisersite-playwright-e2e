@@ -1,4 +1,7 @@
-import { PIPELINE_TOP_N } from '../../constants/wisersite/candidate-pipeline.constants';
+import {
+  ALL_OTHERS_LABEL,
+  PIPELINE_TOP_N,
+} from '../../constants/wisersite/candidate-pipeline.constants';
 import type {
   MonthlyRejectionCap,
   RejectionsInWindow,
@@ -11,41 +14,44 @@ import type {
   RejectionReasonsReading,
 } from '../../types/wisersite/candidate-pipeline.types';
 import { formatLocaleCount } from '../../utils/format/locale-number';
+import { formatPercent } from '../../utils/format/percent';
 
 /**
- * WP23-94 AC 1.2.2: a category's "% of total for the period", to one decimal place without a
- * trailing ".0", and "<0.1%" rather than a bare 0% for a present category (AC silent on
- * rounding: per app `DonutGraph.tsx:146-149`).
+ * WP23-94 AC 1.2.2: a category's "% of total for the period", as every Analytics percentage
+ * (WP23-615: one decimal kept on whole numbers, half up, "<0.1%" for a present tiny share).
  */
 export function formatRejectionShare(value: number, total: number): string {
-  const share = total === 0 ? 0 : (value / total) * 100;
-  return share > 0 && share < 0.1 ? '<0.1%' : `${Number(share.toFixed(1))}%`;
+  return formatPercent(total === 0 ? 0 : (value / total) * 100);
 }
 
 /**
- * WP23-94 AC 1.1.1 / 1.1.2 / 1.1.2.1 / 1.1.2.2: what the donut should show for a window — the
- * centre total of every rejection in the period (D-3: not just the top 6), and the top 6
- * categories by count (all of them when there are fewer), ties by name (AC silent: per app
- * `shapeRejectionReasons.ts:51`), each with its share of the period's total.
+ * WP23-94 AC 1.1.1 / 1.1.2 / 1.1.2.1 / 1.1.2.2 with WP23-622 and WP23-617: what the donut
+ * should show for a window. The centre total counts every rejection in the period (D-3). The
+ * six largest reasons by their ATS name (WP23-622 AC1), ties by name (AC silent: per app
+ * `shapeRejectionReasons.ts`), then one "All Others" slice for everything else (AC3): the other
+ * reasons plus the rejections with no reason or "Not Provided" (WP23-622 Q3 answer, "these
+ * should be included under All Others"), so the slices add up to the total. Each share is of
+ * every rejection in the period (WP23-617 AC3).
  *
- * `null` (the "No data for this period" state) when there is no category to draw: no rejections
- * at all, or rejections that all have a blank reason. The ticket is silent on the second case;
- * the app drops blank reasons before drawing (AC silent: per app `getRejectionReasons.ts:50`),
- * so it shows the empty state too. With some blank and some named reasons the oracle's centre
- * total still counts every rejection (D-3), so a total that leaves the blank ones out fails
- * here. On current data no rejection has a blank reason (0 of 7,022, 2026-11-05).
+ * `null` (the "No data for this period" state) when there are no rejections. When every
+ * rejection has no reason, only "All Others" is shown (WP23-622 edge case).
  */
 export function expectedRejectionReasons(
   rejections: RejectionsInWindow,
 ): RejectionReasonsReading | null {
+  if (rejections.total === 0) return null;
   const ranked = rejections.byReason
     .filter((row) => row.rejections > 0)
     .sort((a, b) => b.rejections - a.rejections || a.category.localeCompare(b.category))
     .slice(0, PIPELINE_TOP_N);
-  if (rejections.total === 0 || ranked.length === 0) return null;
+  const allOthers = rejections.total - ranked.reduce((sum, row) => sum + row.rejections, 0);
+  const slices = [
+    ...ranked,
+    ...(allOthers > 0 ? [{ category: ALL_OTHERS_LABEL, rejections: allOthers }] : []),
+  ];
   return {
     total: formatLocaleCount(rejections.total),
-    categories: ranked.map((row) => ({
+    categories: slices.map((row) => ({
       category: row.category,
       share: formatRejectionShare(row.rejections, rejections.total),
       value: formatLocaleCount(row.rejections),
@@ -64,6 +70,20 @@ export function expectedCentreReadout(
   const row = expected.categories.find((candidate) => candidate.category === category);
   if (!row) throw new Error(`"${category}" is not among the expected categories`);
   return { value: row.value, caption: `${row.share} · ${row.category}` };
+}
+
+/**
+ * WP23-94 AC 1.2.2 with WP23-622 AC5: whether the hovered centre caption reads
+ * "<share> · <name>", the name in full or cut with "…" where it is too long for the centre.
+ */
+export function centreCaptionMatches(caption: string, share: string, name: string): boolean {
+  if (caption === `${share} · ${name}`) return true;
+  const cut = new RegExp(`^${escapeRegExp(share)} · (.+)…$`).exec(caption);
+  return cut !== null && name.startsWith(cut[1]!.trimEnd());
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /**

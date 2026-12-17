@@ -23,7 +23,10 @@ export class ApplicationsBySourceWidget {
   readonly root: Locator;
   readonly subtitle: Locator;
   readonly legendItems: Locator;
-  /** Any `<select>`s in the card — it has none; it only follows the global date filter. */
+  /**
+   * Any period picker in the card (a dropdown button or a native select): it has none, it only
+   * follows the global date filter.
+   */
   readonly controls: Locator;
   /** No accessible name of its own, so it's identified by its unique "Hire rate" column. */
   readonly table: Locator;
@@ -38,7 +41,9 @@ export class ApplicationsBySourceWidget {
     this.root = widgetCard(this.heading);
     this.subtitle = this.root.getByText('Top 6 sources', { exact: true });
     this.legendItems = this.root.getByRole('list', { name: 'Legend' }).getByRole('listitem');
-    this.controls = this.root.getByRole('combobox');
+    this.controls = this.root
+      .getByRole('combobox')
+      .or(this.root.locator('button[aria-haspopup="listbox"]'));
     this.table = page
       .getByRole('table')
       .filter({ has: page.getByRole('columnheader', { name: 'Hire rate', exact: true }) });

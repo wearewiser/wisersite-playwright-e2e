@@ -10,6 +10,7 @@ import type {
 } from '../../types/wisersite/source-to-hire.types';
 import { formatLocaleCount } from '../../utils/format/locale-number';
 import { resolveGlobalPreset } from '../../utils/wisersite/date-window';
+import { formatPercent } from '../../utils/format/percent';
 
 /**
  * Expectations for the three widgets built on the per-source breakdown — Applications by Source
@@ -28,12 +29,12 @@ function rankBy(
 }
 
 /**
- * WP23-156 AC 1.1.3 "% hired" and WP23-159 AC 2.4 "conversion rate": hires / applications, one
- * decimal place + "%". A source with no applications reads "0.0%" (never shown: AC 4.3).
+ * WP23-156 AC 1.1.3 "% hired" and WP23-159 AC 2.4 "conversion rate": hires / applications, as
+ * every Analytics percentage (WP23-615: one decimal, half up, "<0.1%" for a tiny rate). A
+ * source with no applications reads "0.0%" (never shown: AC 4.3).
  */
 export function hireRateLabel(hires: number, applications: number): string {
-  const rate = applications > 0 ? (hires / applications) * 100 : 0;
-  return `${rate.toFixed(1)}%`;
+  return formatPercent(applications > 0 ? (hires / applications) * 100 : 0);
 }
 
 /** WP23-156 AC 1.1.2: the top `limit` sources by application volume. */
@@ -81,13 +82,11 @@ export function totalHires(rows: SourceBreakdown[]): number {
 }
 
 /**
- * WP23-157 Func 1.2.2 "% of source total" (source hires / total hires). AC silent on rounding:
- * per app `DonutGraph` one decimal place with a trailing ".0" dropped, and never a bare "0%" for
- * a share that is really there.
+ * WP23-157 Func 1.2.2 "% of source total" (source hires / total hires), as every Analytics
+ * percentage (WP23-615: one decimal kept on whole numbers, half up, "<0.1%" for a tiny share).
  */
 export function hireShareLabel(hires: number, total: number): string {
-  const share = (hires / total) * 100;
-  return share > 0 && share < 0.1 ? '<0.1%' : `${Number(share.toFixed(1))}%`;
+  return formatPercent((hires / total) * 100);
 }
 
 /** WP23-157 AC 1.2: the donut's segments, as its accessible table lists them. */

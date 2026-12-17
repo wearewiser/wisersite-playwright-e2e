@@ -148,9 +148,6 @@ test.describe('Content Generation: tone of voice (WP23-107, WP23-334, WP23-387)'
       await contentGenerationPage.reload();
       const after = await composer.readTovBar();
 
-      if (after.detail.includes(noVoicePdf)) {
-        markKnownDefect(KNOWN_DEFECTS.noVoicePdfBecomesGuide);
-      }
       expect(after.detail).not.toContain(noVoicePdf);
     },
   );
@@ -307,7 +304,6 @@ test.describe('Content Generation: tone of voice (WP23-107, WP23-334, WP23-387)'
       await expect(brandContext.fileRow(fileName)).toContainText(TOV_COPY.pdfReady);
 
       const remove = brandContext.removeFileButton(fileName);
-      if (!(await remove.isVisible())) markKnownDefect(KNOWN_DEFECTS.savedTovCannotBeRemoved);
       await expect(remove).toBeVisible();
     },
   );

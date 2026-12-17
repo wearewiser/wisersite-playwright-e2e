@@ -7,11 +7,12 @@ import type { HeadlineTileReading } from '../../types/wisersite/recruitment-funn
 import type { DateWindow } from '../../types/wisersite/source-to-hire.types';
 import { formatLocaleCount } from '../../utils/format/locale-number';
 import { atsStageAsOf } from './recruitment-funnel.expectations';
+import { formatPercent } from '../../utils/format/percent';
 
 /**
  * The three WP23-132 headline tiles, from the window's applications and the ticket's SQL rules.
- * Rates have two decimals and counts carry their noun (AC silent on format: per app
- * `src/widgets/funnel/format.ts`).
+ * Rates read as every Analytics percentage (WP23-615: one decimal, half up) and counts carry
+ * their noun (AC silent on the noun: per app `src/widgets/_shared/funnel/format.ts`).
  */
 
 type CohortRow = {
@@ -38,7 +39,6 @@ export function headlineCohort(applications: AtsApplicationRow[], window: DateWi
     }));
 }
 
-const percent2 = (value: number) => `${value.toFixed(2)}%`;
 const plural = (count: number, noun: string) =>
   `${formatLocaleCount(count)} ${noun}${count === 1 ? '' : 's'}`;
 
@@ -51,7 +51,7 @@ export function expectedOverallConversion(cohort: CohortRow[]): HeadlineTileRead
   const hires = cohort.filter((row) => row.hired).length;
   return {
     label: 'Overall Conversion',
-    value: percent2((hires / cohort.length) * 100),
+    value: formatPercent((hires / cohort.length) * 100),
     caption: `${plural(hires, 'hire')} · ${plural(cohort.length, 'application')}`,
   };
 }
@@ -83,7 +83,7 @@ export function expectedBiggestDropOff(
   return {
     label: 'Biggest Drop-off',
     value: `${ordered[best.index]!.stageLabel} → ${ordered[best.index + 1]!.stageLabel}`,
-    caption: `${percent2(best.pct)} lost · ${plural(lost, 'candidate')}`,
+    caption: `${formatPercent(best.pct)} lost · ${plural(lost, 'candidate')}`,
   };
 }
 
@@ -114,7 +114,7 @@ export function expectedBestConversionSource(cohort: CohortRow[]): HeadlineTileR
   return {
     label: 'Best Conversion Source',
     value: winner.channel,
-    caption: `${plural(winner.hires, 'hire')} · ${percent2(winner.rate)} source-to-hire`,
+    caption: `${plural(winner.hires, 'hire')} · ${formatPercent(winner.rate)} source-to-hire`,
   };
 }
 

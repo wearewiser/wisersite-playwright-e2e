@@ -3,6 +3,7 @@ import {
   CHARTED_SOURCES,
   FEED_DATA_NAME,
   FUNNEL_COPY,
+  FUNNEL_OTHER_ROW_LABEL,
   FUNNEL_STAGES,
   MAX_SUB_SOURCES,
   OTHER_SUB_SOURCES_LABEL,
@@ -29,6 +30,7 @@ import type {
 import type { DateWindow } from '../../types/wisersite/source-to-hire.types';
 import { formatLocaleCount } from '../../utils/format/locale-number';
 import { formatIntlDisplayDate } from '../../utils/wisersite/date-format';
+import { formatPercent } from '../../utils/format/percent';
 
 /**
  * What the Recruitment Funnel (epic WP23-61) should show, from warehouse rows and the tickets'
@@ -45,18 +47,28 @@ const emptyCounts = (): SourceCounts => ({
 });
 const sum = (counts: SourceCounts): number => ALL_SOURCE_GROUPS.reduce((n, g) => n + counts[g], 0);
 
-/**
- * WP23-85 AC 1.2: ATS `source_type` → job boards / social / referral / organic, everything else
- * "other" (D-15). AC silent on the mapping: per app `src/widgets/RecruitmentFunnel/stages.ts`
- * `classifyAtsSource`.
- */
-export function classifyAtsSourceType(sourceType: string | null): FunnelSourceGroup {
-  const value = (sourceType ?? '').trim().toLowerCase();
-  if (/job ?boards?/.test(value)) return 'jobBoards';
-  if (/social/.test(value)) return 'social';
-  if (/referr/.test(value)) return 'referral';
-  if (/organic|career (?:site|page)/.test(value)) return 'organic';
+/** One ATS source value (a channel or a type) → band; "other" when it is none of the four. */
+function atsBandOf(value: string | null): FunnelSourceGroup {
+  const text = (value ?? '').trim().toLowerCase();
+  if (/job ?boards?/.test(text)) return 'jobBoards';
+  if (/social/.test(text)) return 'social';
+  if (/referr/.test(text)) return 'referral';
+  if (/organic|careers? (?:site|page)/.test(text)) return 'organic';
   return 'other';
+}
+
+/**
+ * WP23-85 AC 1.2 as decided on WP23-772 (PO, 14 Dec 2026): an ATS application's band is its
+ * source channel's band, and when the channel is blank or fits none of job boards / social /
+ * referral / organic, its source type's; anything else is "other" (D-15). The matching itself is
+ * AC silent: per app `src/widgets/RecruitmentFunnel/stages.ts` `classifyAtsSource`.
+ */
+export function classifyAtsSource(
+  sourceChannel: string | null,
+  sourceType: string | null,
+): FunnelSourceGroup {
+  const channelBand = atsBandOf(sourceChannel);
+  return channelBand !== 'other' ? channelBand : atsBandOf(sourceType);
 }
 
 const JOB_BOARD_SOURCES =
@@ -85,13 +97,16 @@ export function classifyTrafficSource(
 
 /**
  * WP23-85 AC 5 + NOTE 2.2: the furthest ATS stage (1 Applied … 5 Hired) an application had
- * reached by `asOf`; null when it has no known stage. A stage reached after `asOf` doesn't
+ * reached by `asOf`; an unknown stage is Applied (WP23-502), a stage below 1 none. A stage reached after `asOf` doesn't
  * count yet. Offer's reach date is `confirmed_observed_date` (AC silent: per app
  * `src/widgets/funnel/atsApplications.ts` `stageAsOfSql`).
  */
 export function atsStageAsOf(row: AtsApplicationRow, asOf: string): number | null {
   const furthest = row.furthestStageOrder;
-  if (furthest === null || furthest < 1) return null;
+  // An application with no known stage was still submitted: it counts at Application Submitted
+  // (WP23-502, as on Pipeline by Source; per app `stageAsOfSql`, `LEAST(NULL, 1)` = 1).
+  if (furthest === null) return 1;
+  if (furthest < 1) return null;
   const reached = (date: string | null) => date !== null && date <= asOf;
   if (furthest >= 5 && reached(row.reachedHiredDate)) return 5;
   if (furthest >= 4 && reached(row.confirmedObservedDate)) return 4;
@@ -114,7 +129,7 @@ export function feedState(span: FeedSpan, window: DateWindow, windowRows: number
 }
 
 /** WP23-85 AC 1.2 / NOTE 2.1: an application's source group (blank → other). */
-const atsGroupOf = (row: AtsApplicationRow) => classifyAtsSourceType(row.sourceType);
+const atsGroupOf = (row: AtsApplicationRow) => classifyAtsSource(row.sourceChannel, row.sourceType);
 
 /**
  * WP23-85 AC 1.1 / 1.2 / 5: each stage's volume by source over `window`, ATS applications counted
@@ -191,16 +206,13 @@ export function filterStages(
 }
 
 /**
- * WP23-85 AC 1.1 "percentages" per stage: the stage as a share of Reach (D-14). AC silent on base
- * and precision: per app `shapeRecruitmentFunnel.ts` `formatShareOfFirst` (whole % from 10% and
- * at 0, one decimal from 1%, two below).
+ * WP23-85 AC 1.1 "percentages" per stage: the stage as a share of Reach (D-14; AC silent on the
+ * base: per app `shapeRecruitmentFunnel.ts`), as every Analytics percentage (WP23-615: one
+ * decimal, half up, "<0.1%" for a tiny share).
  */
 export function shareOfFirst(count: number, first: number | null): string {
   if (!first || first <= 0) return FUNNEL_COPY.noValue;
-  const percent = (count / first) * 100;
-  if (percent >= 10 || percent === 0) return `${Math.round(percent)}%`;
-  if (percent >= 1) return `${percent.toFixed(1)}%`;
-  return `${percent.toFixed(2)}%`;
+  return formatPercent((count / first) * 100);
 }
 
 const stageHasData = (stage: ExpectedStage) => stage.state === 'available' && stage.total > 0;
@@ -268,31 +280,12 @@ export function expectedFunnelTable(
 }
 
 /**
- * Whole-percent shares that add up to 100 (largest remainder). AC silent on rounding: per app
- * `components/molecules/charts/primitives.ts` `roundShares`.
- */
-function roundShares(values: number[]): number[] {
-  const total = values.reduce((n, v) => n + v, 0);
-  if (total === 0) return values.map(() => 0);
-  const exact = values.map((v) => (v / total) * 100);
-  const floors = exact.map(Math.floor);
-  let remainder = 100 - floors.reduce((n, v) => n + v, 0);
-  const order = exact
-    .map((v, index) => ({ index, fraction: v - floors[index]! }))
-    .sort((a, b) => b.fraction - a.fraction || a.index - b.index);
-  for (const { index } of order) {
-    if (remainder <= 0) break;
-    floors[index]! += 1;
-    remainder -= 1;
-  }
-  return floors;
-}
-
-/**
  * WP23-85 AC 1.2 "percentage breakdown at each stage … for each source", and WP23-307 AC 1.2
  * (triage on WP23-376: the band % keeps the source's share of the whole, unfiltered stage).
  * One label per visible source per stage with data, in stage then key order: the source's
- * share of the stage total (Other included, D-15), "<1%" when it rounds to 0.
+ * share of the stage total (Other included, D-15), as every Analytics percentage: one decimal,
+ * half up, each band on its own (WP23-615 and its 7 Dec QA comment: labels may add up to
+ * 99.9–100.1%, which the "no exceptions" decision accepts).
  */
 export function expectedBandLabels(
   stages: ExpectedStage[],
@@ -302,24 +295,11 @@ export function expectedBandLabels(
   const visible = group ? CHARTED_SOURCES.filter((s) => s.group === group) : CHARTED_SOURCES;
   return stages.flatMap((stage, index) => {
     if (states[index] !== 'ok') return [];
-    const charted = CHARTED_SOURCES.map(({ group: g }) => stage.counts[g]);
-    const rest = stage.total - charted.reduce((n, v) => n + v, 0);
-    const shares = rest > 0 ? roundShares([...charted, rest]) : roundShares(charted);
-    return visible.map(({ group: g }) => {
-      const share = shares[CHARTED_SOURCES.findIndex((s) => s.group === g)]!;
-      return share === 0 ? '<1%' : `${share}%`;
-    });
+    return visible.map(({ group: g }) => formatPercent((stage.counts[g] / stage.total) * 100));
   });
 }
 
 /**
- * Summary-panel percentages: whole from 10% up, one decimal below. AC silent on source-share
- * precision (WP23-86 AC 1.5): per app `stageFlowFormat.tsx` `formatStagePercent`.
- */
-function sourceSharePercent(value: number): string {
-  return value >= 10 ? `${Math.round(value)}%` : `${value.toFixed(1)}%`;
-}
-
 /**
  * WP23-86 AC 1.3 / 1.5 (and WP23-307 AC 2.1 when filtered): the summary panel of each stage with
  * data: candidates at stage, then each visible source's count and share of the stage (of the
@@ -342,7 +322,7 @@ export function expectedStagePanels(
       sources: visible.map(({ group: g, label }) => ({
         source: label,
         count: formatLocaleCount(stage.counts[g]),
-        share: sourceSharePercent(total > 0 ? (stage.counts[g] / total) * 100 : 0),
+        share: formatPercent(total > 0 ? (stage.counts[g] / total) * 100 : 0),
       })),
     };
   });
@@ -353,8 +333,6 @@ function signed(value: number, format: (n: number) => string): string {
   if (value === 0) return format(0);
   return `${value > 0 ? '−' : '+'}${format(Math.abs(value))}`;
 }
-
-const wholePercent = (value: number) => `${Math.round(value)}%`;
 
 /**
  * WP23-86 AC 1.4 and 1.6: each stage's flow. % arrived = this ÷ previous, exact (AC 1.4 sets no
@@ -397,24 +375,17 @@ export function expectedStageFlows(stages: ExpectedStage[]): (ExpectedStageFlow 
       stage: stage.label,
       arrivedPercent,
       fromPrevious: prevOk ? signed(prev - cur, (n) => formatLocaleCount(Math.round(n))) : dash,
-      drop: drop === null ? dash : signed(drop, (n) => wholePercent(n)),
-      cumulative: cumulative === null ? dash : wholePercent(cumulative),
+      drop: drop === null ? dash : signed(drop, (n) => formatPercent(n)),
+      cumulative: cumulative === null ? dash : formatPercent(cumulative),
     };
   });
 }
 
 /**
- * Whether a percentage reading shows a decimal under 10% (e.g. "6.7%", "−0.7%") where WP23-86
- * AC 1.6 asks for whole numbers: the WP23-86 D-5 symptom.
- */
-export function showsDecimalPercent(text: string | null | undefined): boolean {
-  return /\d\.\d%/.test(text ?? '');
-}
-
-/**
  * WP23-295 AC 2.1–2.3: the full detail's summary figures for the stage at `index`: candidates at
  * stage, % arrived from the previous stage ("—" for the first, AC 2.2.1) and % lost (never below
- * 0). Whole numbers (AC silent: per app `StageSummaryStats.tsx`). 0 → 0 is 0% (D-6).
+ * 0). Percentages as every Analytics percentage (WP23-615: one decimal, half up). 0 → 0 is
+ * 0.0% (D-6).
  */
 export function expectedStageSummary(stages: ExpectedStage[], index: number): StageSummaryReading {
   const states = columnStates(stages);
@@ -428,13 +399,13 @@ export function expectedStageSummary(stages: ExpectedStage[], index: number): St
   const cur = stage.total;
   const prev = previous.total;
   if (prev === 0) {
-    const zero = cur === 0 ? '0%' : dash;
+    const zero = cur === 0 ? formatPercent(0) : dash;
     return { candidates, arrived: zero, lost: zero };
   }
   return {
     candidates,
-    arrived: wholePercent((cur / prev) * 100),
-    lost: wholePercent(Math.max(0, ((prev - cur) / prev) * 100)),
+    arrived: formatPercent((cur / prev) * 100),
+    lost: formatPercent(Math.max(0, ((prev - cur) / prev) * 100)),
   };
 }
 
@@ -500,24 +471,22 @@ function subSourceCounts(
 
 /**
  * WP23-86 AC 3 / WP23-295 AC 3: the sub-source rows of one source group at an ATS stage. Share
- * is of the LISTED sources, so the sub-rows of every listed group add up to 100%: `listedTotal`
- * is the stage's applications in the groups shown, less those flagged
- * `is_source_unclassified` (PO decision WP23-520 Q4, 4 Nov, confirmed by the developer 5 Nov;
- * replaces WP23-368 option B, share of the stage. WP23-601, which asked for the stage base, was
- * closed as expected behaviour). E.g. Last 12 months, Application Submitted: Career Site 403 /
- * 434 = 92.9%. One decimal (AC silent: per app `StageSourcePerformance.tsx`).
+ * is of the same total as the parent row: the whole stage, unclassified applications included
+ * though they aren't listed, so the listed sub-rows can sum below 100% (WP23-617 AC1, reversing
+ * the WP23-520 Q4 "listed sources" base); with a source filter on, that source's total. One
+ * decimal, half up (WP23-615).
  */
 export function expectedSubSources(
   applications: AtsApplicationRow[],
   asOf: string,
   stageOrder: number,
   group: FunnelSourceGroup,
-  listedTotal: number,
+  shareTotal: number,
 ): { source: string; candidates: string; share: string }[] {
   return subSourceCounts(applications, asOf, stageOrder, group).map(({ source, count }) => ({
     source,
     candidates: formatLocaleCount(count),
-    share: `${(listedTotal > 0 ? (count / listedTotal) * 100 : 0).toFixed(1)}%`,
+    share: formatPercent(shareTotal > 0 ? (count / shareTotal) * 100 : 0),
   }));
 }
 
@@ -527,9 +496,13 @@ export function expectedSubSources(
  * of the source's own total when filtered); to next = applicants of the source reaching the next
  * stage ÷ reaching this one (WP23-357 PO formula), "—" where the two stages don't count the same
  * applicants (anything but ATS → ATS, and the last stage) or a side has no data (WP23-357
- * "or – when the two stages can't be compared"). Whole numbers (AC silent: per app).
- * `subSources` is filled for ATS stages from `applications` (share of the listed sources,
- * WP23-520 Q4: see `expectedSubSources`); empty elsewhere.
+ * "or – when the two stages can't be compared"). Percentages as every Analytics percentage
+ * (WP23-615: one decimal, half up).
+ * `subSources` is filled for ATS stages from `applications` (share of the parent row's total,
+ * WP23-617: see `expectedSubSources`); empty elsewhere. With no filter, a stage with data and
+ * some volume outside the four bands gets a last "Other" row (WP23-772 PO decision, 14 Dec 2026:
+ * a row in Full stage detail, never on the chart), with its named sources as sub-rows at ATS
+ * stages (Talent Pool, Agency…).
  */
 export function expectedSourcePerformance({
   stages,
@@ -562,27 +535,25 @@ export function expectedSourcePerformance({
     atsKeys.includes(next.key);
   const dash = FUNNEL_COPY.noValue;
   const atsOrder = definition.atsOrder;
-  const listedTotal =
-    drawsData && atsOrder !== null
-      ? visible.reduce(
-          (n, { group: g }) =>
-            n + subSourceCounts(applications, asOf, atsOrder, g).reduce((m, r) => m + r.count, 0),
-          0,
-        )
-      : 0;
-  return visible.map(({ group: g, label }) => {
+  const rows = [
+    ...visible,
+    ...(group === null && drawsData && stage.counts.other > 0
+      ? [{ group: 'other' as const, label: FUNNEL_OTHER_ROW_LABEL }]
+      : []),
+  ];
+  return rows.map(({ group: g, label }) => {
     const count = stage.counts[g];
     const reached = comparable ? reachedFrom(shown, index, g) : 0;
     return {
       source: label,
       candidates: drawsData ? formatLocaleCount(count) : dash,
-      share: drawsData ? wholePercent(total > 0 ? (count / total) * 100 : 0) : dash,
+      share: drawsData ? formatPercent(total > 0 ? (count / total) * 100 : 0) : dash,
       toNext: !comparable
         ? dash
-        : wholePercent(reached > 0 ? (reachedFrom(shown, index + 1, g) / reached) * 100 : 0),
+        : formatPercent(reached > 0 ? (reachedFrom(shown, index + 1, g) / reached) * 100 : 0),
       subSources:
         drawsData && atsOrder !== null && count > 0
-          ? expectedSubSources(applications, asOf, atsOrder, g, listedTotal)
+          ? expectedSubSources(applications, asOf, atsOrder, g, total)
           : [],
     };
   });
@@ -668,76 +639,13 @@ export function stageButtonValues(
   );
 }
 
-/** Why a stage-flow reading differs from the AC value (for scoping defect labels). */
-export type FlowMismatch = 'careerSiteViewsDash' | 'decimalUnderTen' | 'other';
-
-const firstNumber = (text: string | null | undefined): number | null => {
-  const match = /[−+-]?\d[\d,]*(?:\.\d+)?/.exec(text ?? '');
-  return match ? Number(match[0].replace(/,/g, '').replace('−', '-')) : null;
-};
-
 /**
- * WP23-86 AC 1.4 / 1.6, WP23-295 AC 2.2 / 2.3: every way `readings` differ from `expected`
- * (rows matched by index, compared field by field): Career Site Views showing "—" where the AC
- * wants a value (WP23-605), a one-decimal percentage that rounds to the AC's whole number
- * (WP23-86 D-5), or anything else. A test labels a defect only when nothing is "other".
+ * WP23-86 AC 1.4: the summary's "% arrived" line, "<n> arrived from <previous stage>" with n as
+ * every Analytics percentage (WP23-615: one decimal, half up), or "—" when there is no % (the
+ * previous stage has no data, or nobody was there). It can be over 100% (PO, WP23-357).
  */
-export function flowMismatches(
-  readings: Record<string, string | null | undefined>[],
-  expected: Record<string, string | null | undefined>[],
-): Set<FlowMismatch> {
-  const found = new Set<FlowMismatch>();
-  if (readings.length !== expected.length) found.add('other');
-  readings.forEach((reading, index) => {
-    const want = expected[index] ?? {};
-    for (const field of new Set([...Object.keys(reading), ...Object.keys(want)])) {
-      const actual = reading[field];
-      const target = want[field];
-      if (actual === target) continue;
-      if (reading.stage === 'Career Site Views' && actual === FUNNEL_COPY.noValue) {
-        found.add('careerSiteViewsDash');
-      } else if (
-        showsDecimalPercent(actual) &&
-        firstNumber(actual) !== null &&
-        Math.round(Math.abs(firstNumber(actual)!)) === Math.abs(firstNumber(target) ?? NaN) &&
-        actual?.replace(/[−+-]?\d[\d,]*(?:\.\d+)?/, '') ===
-          target?.replace(/[−+-]?\d[\d,]*(?:\.\d+)?/, '')
-      ) {
-        found.add('decimalUnderTen');
-      } else {
-        found.add('other');
-      }
-    }
-  });
-  return found;
-}
-
-/** WP23-86 AC 1.4: how far the summary's "% arrived" may sit from the exact SQL ratio (display rounding). */
-export const ARRIVAL_TOLERANCE_PERCENT = 0.5;
-
-/**
- * WP23-86 AC 1.4: why the summary's "% arrived" line differs from the AC value, or null when it
- * matches. With a % expected the line must read "<n>% arrived from <previous>" with n within
- * ±0.5 of `percent` (AC 1.4 sets no rounding: whole or one decimal both pass); with none
- * expected (null) it must be "—". Career Site Views showing "—" where a % is due is
- * WP23-605; anything else is "other".
- */
-export function arrivalMismatch(
-  stage: string,
-  line: string | null,
-  percent: number | null,
-  previous: string,
-): FlowMismatch | null {
-  if (percent === null) return line === FUNNEL_COPY.noValue ? null : 'other';
-  const match = /^([\d,]+(?:\.\d+)?)% arrived from (.+)$/.exec(line ?? '');
-  if (
-    match &&
-    match[2] === previous &&
-    Math.abs(Number(match[1]!.replace(/,/g, '')) - percent) <= ARRIVAL_TOLERANCE_PERCENT
-  ) {
-    return null;
-  }
-  return stage === 'Career Site Views' && line === FUNNEL_COPY.noValue
-    ? 'careerSiteViewsDash'
-    : 'other';
+export function expectedArrivalLine(percent: number | null, previous: string): string {
+  return percent === null
+    ? FUNNEL_COPY.noValue
+    : `${formatPercent(percent)} arrived from ${previous}`;
 }

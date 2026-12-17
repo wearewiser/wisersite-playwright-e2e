@@ -18,6 +18,12 @@ export type DailyRejections = { day: string; byRejectionDate: number; byApplicat
 /** One source channel's pipeline counts over a window (WP23-198 AC 2.1). */
 export type PipelineSourceCounts = {
   source: string;
+  /**
+   * The applications whose source the ATS did not classify (`is_source_unclassified`,
+   * WP23-520), counted as one group whatever their channel: they belong in "All Others"
+   * (WP23-618 AC6). Absent (false) on a normal source row.
+   */
+  unclassified?: boolean;
   applications: number;
   screened: number;
   stage1Interview: number;

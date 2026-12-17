@@ -9,10 +9,24 @@ import type {
 
 const ATS_APPLICATIONS_TABLE = '"analytics"."gold_fct_ats_applications"';
 const ATS_STAGE_TABLE = '"analytics"."gold_dim_ats_stage"';
-const ATS_DAILY_STATUS_TABLE = '"analytics"."gold_agg_ats_daily_status_volumes"';
 
 /** Bigint / numeric columns arrive as strings from `pg`. */
 const toInt = (value: unknown): number => Number(value ?? 0);
+
+/** One row per Pipeline Trend event (WP23-589): an application, a rejection or a hire, on its day. */
+const PIPELINE_TREND_EVENTS_SQL = `WITH events AS (
+  SELECT application_created_date AS day, 1 AS applied, 0 AS rejected, 0 AS confirmed
+  FROM "analytics"."gold_fct_ats_applications"
+  WHERE NOT is_deleted
+  UNION ALL
+  SELECT COALESCE(rejected_observed_date, application_created_date), 0, 1, 0
+  FROM "analytics"."gold_fct_ats_applications"
+  WHERE NOT is_deleted AND is_rejected
+  UNION ALL
+  SELECT reached_hired_date, 0, 0, 1
+  FROM "analytics"."gold_fct_ats_applications"
+  WHERE NOT is_deleted AND is_hired AND reached_hired_date IS NOT NULL
+)`;
 
 /**
  * Independent, SELECT-only read path onto the warehouse for the Candidate Pipeline board
@@ -23,22 +37,24 @@ export class CandidatePipelineRepository {
   constructor(private readonly db: TenantSqlClient) {}
 
   /**
-   * WP23-93 AC 1.1: applied / rejected / confirmed per day in `startDate..endDate` (both
-   * inclusive), only days that have any row (a day of zeros is 0, a day with no row is "no
-   * data"). The ticket doesn't name the measures: D-5 (daily `*_observed` status counts; AC
-   * silent: per app `getPipelineTrend.ts:40`). Every source channel is summed, "Internal"
-   * included (D-6, settled by WP23-417: "applications" means all applications, Pipeline Trend
-   * included). The specs bucket these by week or by month.
+   * WP23-93 AC 1.1 as changed by WP23-589 (QA pass 13 Dec 2026): applied / rejected /
+   * confirmed per day in `startDate..endDate` (both inclusive), each line dated by its own event,
+   * from not-deleted applications: Applied by the application date, Rejected by the day the ATS
+   * first recorded the rejection, Confirmed = hires by the day the application reached Hired
+   * ("Rejections and hires counted when the ATS first recorded them"). A rejection with no
+   * recorded day sits on the application date (AC silent: per app `getPipelineTrend.ts`). Only
+   * days with an event come back. Every source channel counts, "Internal" included (WP23-417).
    */
   async getDailyStatusVolumes(startDate: string, endDate: string): Promise<DailyStatusVolumes[]> {
     const rows = await this.db.query<Record<string, unknown>>(
-      `SELECT
-         to_char(activity_date, 'YYYY-MM-DD') AS day,
-         SUM(applied_observed) AS applied,
-         SUM(rejected_observed) AS rejected,
-         SUM(confirmed_observed) AS confirmed
-       FROM ${ATS_DAILY_STATUS_TABLE}
-       WHERE activity_date BETWEEN $1::date AND $2::date
+      `${PIPELINE_TREND_EVENTS_SQL}
+       SELECT
+         to_char(day, 'YYYY-MM-DD') AS day,
+         SUM(applied) AS applied,
+         SUM(rejected) AS rejected,
+         SUM(confirmed) AS confirmed
+       FROM events
+       WHERE day BETWEEN $1::date AND $2::date
        GROUP BY 1
        ORDER BY 1`,
       [startDate, endDate],
@@ -52,31 +68,41 @@ export class CandidatePipelineRepository {
   }
 
   /**
-   * WP23-93 AC 1.3.1: the first day the chart's data has any row — the history a comparison can
-   * reach back to. The chart loads the last 36 months only, so that is the floor (AC silent on
-   * "sufficient history": per app `getPipelineTrend.ts:43`). `CURRENT_DATE` on purpose: the app
-   * computes that range in this same database, so the floor matches the chart's even when the
-   * user's date differs. `null` when there is none.
+   * WP23-93 AC 1.3.1 and WP23-589: the first and last day the chart's data has any event. The
+   * first day is the history a comparison can reach back to; inside first..last an empty month
+   * reads 0, outside it "No data" (WP23-589 plugin #337, "empty months drawn as zero"). The chart
+   * loads the last 36 months only, so that is the floor (AC silent: per app
+   * `getPipelineTrend.ts`). `CURRENT_DATE` on purpose: the app computes that range in this same
+   * database. `null` when there is none.
    */
-  async getFirstStatusVolumeDay(): Promise<string | null> {
-    const row = await this.db.queryOne<{ first_day: string | null }>(
-      `SELECT to_char(MIN(activity_date), 'YYYY-MM-DD') AS first_day
-       FROM ${ATS_DAILY_STATUS_TABLE}
-       WHERE activity_date >= (CURRENT_DATE - INTERVAL '36 months')`,
+  async getStatusEventSpan(): Promise<{ first: string; last: string } | null> {
+    const row = await this.db.queryOne<{ first_day: string | null; last_day: string | null }>(
+      `${PIPELINE_TREND_EVENTS_SQL}
+       SELECT to_char(MIN(day), 'YYYY-MM-DD') AS first_day, to_char(MAX(day), 'YYYY-MM-DD') AS last_day
+       FROM events
+       WHERE day >= (CURRENT_DATE - INTERVAL '36 months')`,
     );
-    return row?.first_day ?? null;
+    return row?.first_day && row.last_day ? { first: row.first_day, last: row.last_day } : null;
   }
 
   /**
    * WP23-94 AC 1.1 / 1.1.1: the period's rejections, by the rule in the WP23-328 thread (27 Oct
    * 2026, settling D-2): applications created in `startDate..endDate` (both inclusive) and
    * rejected by the window's end (`rejected_observed_date <= endDate`), the same cohort as
-   * Pipeline by Source's Rejected column. `total` counts every one; `byReason` only non-blank
-   * reason buckets. Deleted applications are left out; internal ones count (WP23-417).
+   * Pipeline by Source's Rejected column. `total` counts every one; `byReason` groups the rest
+   * by the reason's ATS name, trimmed (WP23-622 AC1, AC2, AC7: case kept), leaving out
+   * rejections with no reason or "Not Provided" (WP23-622 edge case: not a slice, still in the
+   * total, WP23-617 AC3). Deleted applications are left out; internal ones count (WP23-417).
    */
   async getRejectionsInWindow(startDate: string, endDate: string): Promise<RejectionsInWindow> {
     const rows = await this.db.query<{ category: string | null; rejections: string }>(
-      `SELECT NULLIF(btrim(rejection_reason_bucket), '') AS category, COUNT(*) AS rejections
+      `SELECT
+         CASE
+           WHEN btrim(COALESCE(rejection_reason_raw, '')) = ''
+             OR upper(btrim(rejection_reason_raw)) = 'NOT PROVIDED' THEN NULL
+           ELSE btrim(rejection_reason_raw)
+         END AS category,
+         COUNT(*) AS rejections
        FROM ${ATS_APPLICATIONS_TABLE}
        WHERE is_rejected
          AND NOT is_deleted
@@ -161,7 +187,8 @@ export class CandidatePipelineRepository {
 
   /**
    * WP23-198 AC 2.1.1–2.1.8 per source channel over `startDate..endDate` (application created
-   * date, both inclusive), cohort: not deleted, non-blank channel, internal applications
+   * date, both inclusive), cohort: not deleted, non-blank channel (or unclassified: those come
+   * back as one row flagged `unclassified`, whatever their channel, WP23-618 AC6), internal applications
    * included (WP23-417: "applications" means all applications, Pipeline by Source included).
    * Counted as each application stood at the window's end (WP23-442 option B, applied to this
    * table by WP23-521): an application first recorded after `endDate` is left out, and a stage
@@ -189,7 +216,8 @@ export class CandidatePipelineRepository {
          FROM ${ATS_STAGE_TABLE}
        )
        SELECT
-         a.source_channel AS source,
+         CASE WHEN a.is_source_unclassified THEN NULL ELSE a.source_channel END AS source,
+         a.is_source_unclassified AS unclassified,
          COUNT(*) AS applications,
          COUNT(*) FILTER (
            WHERE a.is_screened AND a.reached_in_review_date <= $2::date
@@ -206,12 +234,13 @@ export class CandidatePipelineRepository {
        WHERE a.application_created_date BETWEEN $1::date AND $2::date
          AND a.first_observed_date <= $2::date
          AND NOT a.is_deleted
-         AND btrim(COALESCE(a.source_channel, '')) <> ''
-       GROUP BY a.source_channel`,
+         AND (a.is_source_unclassified OR btrim(COALESCE(a.source_channel, '')) <> '')
+       GROUP BY 1, 2`,
       [startDate, endDate],
     );
     return rows.map((row) => ({
-      source: String(row.source),
+      source: row.unclassified === true ? '' : String(row.source),
+      ...(row.unclassified === true ? { unclassified: true } : {}),
       applications: toInt(row.applications),
       screened: toInt(row.screened),
       stage1Interview: toInt(row.stage1_interview),

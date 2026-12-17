@@ -1,7 +1,7 @@
 import { expect, test } from '../../../src/fixtures/wisersite.fixtures';
-import { KNOWN_DEFECTS } from '../../../src/constants/wisersite/known-defects.constants';
 import {
   CHARTED_SOURCES,
+  FUNNEL_OTHER_ROW_LABEL,
   FUNNEL_STAGES,
   FUNNEL_WIDGET_KEYS,
   FUNNEL_WIDGET_TIMEOUT_MS,
@@ -12,15 +12,10 @@ import {
   expectedSourcePerformance,
   expectedStageSummary,
   firstStageLosingOverHalf,
-  flowMismatches,
   subSourceRows,
 } from '../../../src/expectations/wisersite/recruitment-funnel.expectations';
 import type { StageSummaryReading } from '../../../src/types/wisersite/recruitment-funnel.types';
-import {
-  details,
-  markKnownDefect,
-  markLimitedByData,
-} from '../../../src/utils/playwright/test-annotations';
+import { details, markLimitedByData } from '../../../src/utils/playwright/test-annotations';
 import { resolveGlobalPreset } from '../../../src/utils/wisersite/date-window';
 import { loadExpectedFunnel } from '../../../src/utils/wisersite/funnel-oracle';
 
@@ -40,7 +35,11 @@ import { loadExpectedFunnel } from '../../../src/utils/wisersite/funnel-oracle';
 
 const FUNNEL = FUNNEL_WIDGET_KEYS.funnel;
 const WINDOW = () => resolveGlobalPreset('Last 12 months');
-const CATEGORY_LABELS = CHARTED_SOURCES.map((s) => s.label);
+// The four bands, then the "Other" row Full stage detail lists when there is any (WP23-772).
+const CATEGORY_LABELS: readonly string[] = [
+  ...CHARTED_SOURCES.map((s) => s.label),
+  FUNNEL_OTHER_ROW_LABEL,
+];
 
 test.describe('WP23-295 full stage detail', () => {
   // Every test starts on the last 12 months with the funnel showing the warehouse's figures.
@@ -114,15 +113,6 @@ test.describe('WP23-295 full stage detail', () => {
         if (index < FUNNEL_STAGES.length - 1) await funnel.detail.nextButton.click();
       }
       console.log('Summaries: %o', readings);
-
-      // Labels only when every difference is one a defect explains (else it's a new failure).
-      const mismatches = flowMismatches(
-        readings.map((r, i) => ({ stage: FUNNEL_STAGES[i]!.label, ...r })),
-        expected.map((e, i) => ({ stage: FUNNEL_STAGES[i]!.label, ...e })),
-      );
-      if (!mismatches.has('other') && mismatches.has('careerSiteViewsDash')) {
-        markKnownDefect(KNOWN_DEFECTS.funnelCareerSiteViewsFlowDashed);
-      }
       expect(readings).toEqual(expected);
     },
   );
@@ -151,9 +141,6 @@ test.describe('WP23-295 full stage detail', () => {
 
       const neutral = await funnel.detail.readSummaryColour('Candidates at stage');
       const lost = await funnel.detail.readSummaryColour('Lost at this stage');
-      if (lost !== neutral && (await funnel.detail.summaryShowsWarningTone('Lost at this stage'))) {
-        markKnownDefect(KNOWN_DEFECTS.funnelLostNotNeutral);
-      }
       expect(lost).toBe(neutral);
     },
   );

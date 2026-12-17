@@ -1,7 +1,10 @@
 import type { Locator, Page } from '@playwright/test';
+import { optionLabel } from '../../../../utils/wisersite/option-label';
+import { SelectMenuComponent } from '../select-menu.component';
 import {
   NO_SOURCE_DATA_MESSAGE,
   WIDGET_HEADINGS,
+  WIDGET_TIME_PERIODS,
   WIDGET_TIMEOUT_MS,
 } from '../../../../constants/wisersite/source-to-hire.constants';
 import type {
@@ -14,11 +17,11 @@ import { snapshotTableBodyRows } from '../../../../utils/playwright/table-snapsh
 
 /**
  * "Source Performance Breakdown" (WP23-159): a sortable table — source, application total,
- * screened, hires, conversion rate — with its own "Time period" select.
+ * screened, hires, conversion rate — with its own "Time period" dropdown.
  */
 export class SourcePerformanceBreakdownWidget {
   readonly heading: Locator;
-  readonly timePeriodSelect: Locator;
+  readonly timePeriod: SelectMenuComponent;
   readonly table: Locator;
   readonly columnHeaders: Locator;
   readonly emptyState: Locator;
@@ -30,10 +33,12 @@ export class SourcePerformanceBreakdownWidget {
       name: WIDGET_HEADINGS.sourcePerformanceBreakdown,
       exact: true,
     });
-    // The header shares its nearest `<select>`-holding ancestor with the "Time period" control.
-    this.timePeriodSelect = this.heading
-      .locator('xpath=ancestor::*[.//select][1]')
-      .getByRole('combobox', { name: 'Time period' });
+    // The header is the heading's nearest ancestor that also holds the "Time period" dropdown.
+    this.timePeriod = new SelectMenuComponent(
+      page,
+      this.heading.locator('xpath=ancestor::*[.//button[@aria-haspopup="listbox"]][1]'),
+      'Time period',
+    );
     this.table = page.getByRole('table', { name: WIDGET_HEADINGS.sourcePerformanceBreakdown });
     this.columnHeaders = this.table.getByRole('columnheader');
     this.emptyState = this.table.getByText(NO_SOURCE_DATA_MESSAGE);
@@ -46,7 +51,7 @@ export class SourcePerformanceBreakdownWidget {
   }
 
   async setTimePeriod(value: WidgetPresetValue): Promise<void> {
-    await this.timePeriodSelect.selectOption(value);
+    await this.timePeriod.choose(optionLabel(WIDGET_TIME_PERIODS, value));
   }
 
   /** Clicks a column title — first click sorts high-to-low, the next low-to-high. */

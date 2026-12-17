@@ -22,7 +22,7 @@ export class HireDistributionWidget {
   /** The centre readout while a segment is probed: `[value] [share · name]`. */
   readonly centreReadout: Locator;
 
-  constructor(page: Page) {
+  constructor(private readonly page: Page) {
     this.heading = page.getByRole('heading', {
       level: 3,
       name: WIDGET_HEADINGS.hireDistribution,
@@ -68,14 +68,29 @@ export class HireDistributionWidget {
   }
 
   /**
+   * Moves the mouse off the chart, as a reader does before reading its resting total: a probed
+   * segment (for instance under the pointer left by the date picker) replaces the total.
+   */
+  async moveMouseAway(): Promise<void> {
+    await this.page.mouse.move(0, 0);
+  }
+
+  /**
    * Moves the real mouse onto one segment. An arc's bounding-box centre often lands in the
-   * ring's hole or on a neighbour, so it aims at a point where the arc itself is on top.
+   * ring's hole or on a neighbour, so it aims at a point where the arc itself is on top. The
+   * mouse leaves the ring first, so no probed segment is enlarged over the target while that
+   * point is found (a thin arc can otherwise sit under its neighbour).
    */
   async hoverSegment(index: number): Promise<void> {
-    await this.segments.nth(index).scrollIntoViewIfNeeded();
-    const position = await ownHitPoint(this.segments.nth(index));
-    if (!position) throw new Error(`Hire Distribution segment ${index} has no hoverable point`);
-    await this.segments.nth(index).hover({ position });
+    const segment = this.segments.nth(index);
+    await segment.scrollIntoViewIfNeeded();
+    await this.moveMouseAway();
+    const position = await ownHitPoint(segment);
+    const box = await segment.boundingBox();
+    if (!position || !box) {
+      throw new Error(`Hire Distribution segment ${index} has no hoverable point`);
+    }
+    await this.page.mouse.move(box.x + position.x, box.y + position.y);
   }
 
   /**

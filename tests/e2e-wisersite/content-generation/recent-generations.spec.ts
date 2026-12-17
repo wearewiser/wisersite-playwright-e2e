@@ -1,8 +1,10 @@
 /**
  * WP23-286 Show recent generations, on the generations already in the warehouse (no new ones):
- *  - AC 1 / 1.1–1.4: Title, Type and tone, Words, When for each generation.
- *  - AC 3: only the last 90 days. The list's total isn't checked: the 100 cap (WP23-286 D-6) is
- *    accepted for now (2026-11-30). AC 4 / 4.1: sortable columns, newest first by default.
+ *  - AC 1 / 1.1, 1.2, 1.4: Title, Type and tone, When for each generation. AC 1.3 (Words) is checked
+ *    on a new generation only (`generate-content.spec.ts` S-286-07): older rows keep the count
+ *    they were saved with (WP23-484 D-1, accepted 2026-12-11).
+ *  - AC 3: only the last 90 days, and the total counts every one of them (the 100 cap, WP23-286
+ *    D-6, was fixed by WP23-754 on 15 Dec 2026). AC 4 / 4.1: sortable columns, newest first.
  *  - AC 5: more than 10 → shown 10 at a time. AC 6: View shows the full generated text.
  * Oracle: `content.ai_content_generation`, completed rows of the Demo tenant.
  */
@@ -16,16 +18,11 @@ import { KNOWN_DEFECTS } from '../../../src/constants/wisersite/known-defects.co
 import {
   expectedRecentRows,
   datesShowUtcDay,
-  expectedWordCount,
-  wordCountOverByListMarkers,
   sortableColumnValues,
   wordsOf,
 } from '../../../src/expectations/wisersite/content-generation.expectations';
 import type { RecentGenerationColumn } from '../../../src/types/wisersite/content-generation.types';
-import {
-  details,
-  markKnownDefect
-} from '../../../src/utils/playwright/test-annotations';
+import { details, markKnownDefect } from '../../../src/utils/playwright/test-annotations';
 import { isSorted } from '../../../src/utils/sort';
 
 const COLUMNS: RecentGenerationColumn[] = ['Title', 'Type', 'Tone', 'Words', 'Date'];
@@ -78,11 +75,11 @@ test.describe('Content Generation: Recent Generations (WP23-286)', () => {
   );
 
   test(
-    'S-286-02 Words is the number of words in each generation',
+    'S-286-03 the count covers every generation of the last 90 days',
     details({
-      ac: ['WP23-286 AC 1.3'],
-      title: 'The Words column counts the words of each generation',
-      what: 'Counts the words of each listed generation’s saved text (list bullets and numbers aren’t words; a dash standing alone between words counts as one, as agreed on 30 Nov 2026) and compares with the Words column.',
+      ac: ['WP23-286 AC 3'],
+      title: 'Recent Generations counts every generation of the last 90 days',
+      what: 'Compares the “Showing 10 of N generations” total with the number of generations saved in the last 90 days.',
     }),
     async ({ contentGenerationPage, contentGenerationRepository }) => {
       const { recent } = contentGenerationPage;
@@ -91,28 +88,11 @@ test.describe('Content Generation: Recent Generations (WP23-286)', () => {
         RECENT_WINDOW_DAYS,
       );
       test.skip(stored.length === 0, 'Demo has no completed generations in the last 90 days');
-
-      const listed = stored.slice(0, RECENT_PAGE_SIZE);
-      const expected = listed.map((generation) => ({
-        title: generation.title,
-        words: expectedWordCount(generation.content),
-      }));
-      await expect.poll(async () => (await recent.readRows()).length).toBe(expected.length);
-      const shown = (await recent.readRows()).map(({ title, words }) => ({ title, words }));
-      // Label only when every wrong count is over by exactly its list markers (WP23-484 D-1).
-      // A lone dash counted as a word is accepted behaviour (QA-WP23-73-1, 2026-11-30): in the oracle.
-      const wrong = shown.filter((row, index) => row.words !== expected[index]!.words);
-      if (
-        wrong.length > 0 &&
-        shown.every(
-          (row, index) =>
-            row.words === expected[index]!.words ||
-            wordCountOverByListMarkers(row.words, listed[index]!.content),
-        )
-      ) {
-        markKnownDefect(KNOWN_DEFECTS.recentGenerationsOldWordCounts);
-      }
-      expect(shown).toEqual(expected);
+      await expect(recent.showingCount).toBeVisible();
+      expect(await recent.readShowingCount()).toEqual({
+        shown: Math.min(RECENT_PAGE_SIZE, stored.length),
+        total: stored.length,
+      });
     },
   );
 

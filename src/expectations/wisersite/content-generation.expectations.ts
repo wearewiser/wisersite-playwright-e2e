@@ -146,15 +146,6 @@ export function sortableColumnValues(
 }
 
 /**
- * Whether a shown word count is above the real one by exactly the text's list markers
- * (WP23-484 D-1). Used only to pick the defect label for a failing Words cell.
- */
-export function wordCountOverByListMarkers(shown: number, content: string): boolean {
-  const markers = listMarkerCount(content);
-  return markers > 0 && shown - expectedWordCount(content) === markers;
-}
-
-/**
  * Whether every date that differs from the user's day is the generation's UTC day instead
  * (WP23-286 D-5's symptom). Used only to pick the defect label.
  */

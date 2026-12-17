@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { widgetCard } from '../../../../utils/dom/widget-card';
+import { SelectMenuComponent } from '../select-menu.component';
 import {
   NO_FILTER_RESULTS_MESSAGE,
   PIPELINE_WIDGET_HEADINGS,
@@ -12,7 +13,7 @@ import type {
 
 /**
  * "Pipeline by Source" (WP23-198): a sortable table of pipeline counts per source with a Total
- * row in its footer, a "Filter by Sources" select, and a "N rows shown" status. Removed from
+ * row in its footer, a "Filter by Sources" dropdown, and a "N rows shown" status. Removed from
  * the board when no source has applications in the window.
  */
 export class PipelineBySourceWidget {
@@ -21,7 +22,7 @@ export class PipelineBySourceWidget {
   readonly root: Locator;
   readonly table: Locator;
   readonly columnHeaders: Locator;
-  readonly sourceFilter: Locator;
+  readonly sourceFilter: SelectMenuComponent;
   /** Screen-reader status announcing how many rows are shown. */
   readonly rowCountStatus: Locator;
   /** The body line shown when the filter excludes every row. */
@@ -39,7 +40,7 @@ export class PipelineBySourceWidget {
       exact: true,
     });
     this.columnHeaders = this.table.getByRole('columnheader');
-    this.sourceFilter = this.root.getByRole('combobox', { name: 'Filter by Sources' });
+    this.sourceFilter = new SelectMenuComponent(page, this.root, 'Filter by Sources');
     this.rowCountStatus = this.root.getByRole('status').filter({ hasText: /rows? shown$/ });
     this.noResultsMessage = this.table.getByText(NO_FILTER_RESULTS_MESSAGE, { exact: true });
   }
@@ -56,7 +57,7 @@ export class PipelineBySourceWidget {
 
   /** Picks a source (or "All Sources") in the filter, by its visible label. */
   async filterBySource(label: string): Promise<void> {
-    await this.sourceFilter.selectOption({ label });
+    await this.sourceFilter.choose(label);
   }
 
   async readColumnHeaders(): Promise<string[]> {
@@ -74,14 +75,12 @@ export class PipelineBySourceWidget {
 
   /** The filter's options, by visible label, in order (the "All Sources" option first). */
   async readFilterOptions(): Promise<string[]> {
-    return (await this.sourceFilter.locator('option').allTextContents()).map((t) => t.trim());
+    return this.sourceFilter.readOptions();
   }
 
   /** The label of the option the filter currently shows. */
   async readSelectedFilter(): Promise<string> {
-    return this.sourceFilter.evaluate(
-      (select) => (select as HTMLSelectElement).selectedOptions[0]?.textContent?.trim() ?? '',
-    );
+    return this.sourceFilter.readSelected();
   }
 
   /**

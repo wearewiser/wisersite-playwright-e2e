@@ -47,16 +47,16 @@ export const WIDGET_TIME_PERIODS: readonly { value: WidgetPresetValue; label: st
   { value: 'last-12-months', label: 'Last 12 months' },
 ];
 
-/** Hires Trend by Source's comparison options (WP23-158 AC 3). */
+/** Hires Trend by Source's comparison options (WP23-158 AC 3; labels per app since WP23-563). */
 export const HIRES_TREND_COMPARISONS: readonly {
   value: HiresTrendComparisonValue;
   label: string;
   months: 3 | 6 | 12 | null;
 }[] = [
   { value: 'none', label: 'No comparison', months: null },
-  { value: '3-months', label: 'Compare 3 months', months: 3 },
-  { value: '6-months', label: 'Compare 6 months', months: 6 },
-  { value: '12-months', label: 'Compare 12 months', months: 12 },
+  { value: '3-months', label: '3 months vs previous 3', months: 3 },
+  { value: '6-months', label: '6 months vs previous 6', months: 6 },
+  { value: '12-months', label: '12 months vs previous 12', months: 12 },
 ];
 
 export const SOURCE_PERFORMANCE_COLUMNS: readonly SourcePerformanceColumn[] = [
@@ -88,7 +88,8 @@ export const FIRST_LOAD_TIMEOUT_MS = 45_000;
 export const BADGE_TONE_COLOUR_TOKENS = {
   positive: '--tone-positive',
   negative: '--tone-negative-label',
-  neutral: '--tone-neutral',
+  /** No change: off-white like the neutral bars, not the old blue tone (WP23-613). */
+  neutral: '--chart-cat-6-clouds',
 } as const;
 
 /** Length of the empty custom range the empty-window test picks (the picker needs 7+ days). */
@@ -96,3 +97,9 @@ export const EMPTY_WINDOW_DAYS = 14;
 
 /** How far back the date picker page object pages the calendar (`MAX_MONTH_PAGES`). */
 export const DATE_PICKER_MONTHS_BACK = 47;
+
+/**
+ * WP23-513 AC3: the line graphs' accessible table column naming each month's comparison month
+ * (the secondary x axis), next to the x axis column, while a comparison is drawn.
+ */
+export const COMPARISON_MONTH_COLUMN = 'Comparison month';

@@ -1,5 +1,4 @@
 import { expect, test } from '../../../src/fixtures/wisersite.fixtures';
-import { KNOWN_DEFECTS } from '../../../src/constants/wisersite/known-defects.constants';
 import {
   CHARTED_SOURCES,
   FEED_DATA_NAME,
@@ -17,11 +16,7 @@ import {
   expectedFunnelTable,
 } from '../../../src/expectations/wisersite/recruitment-funnel.expectations';
 import { parseLocaleCount } from '../../../src/utils/format/locale-number';
-import {
-  details,
-  markKnownDefect,
-  markLimitedByData,
-} from '../../../src/utils/playwright/test-annotations';
+import { details, markLimitedByData } from '../../../src/utils/playwright/test-annotations';
 import { formatIntlDisplayDate } from '../../../src/utils/wisersite/date-format';
 import {
   localTodayIso,
@@ -234,25 +229,9 @@ test.describe('WP23-85 Recruitment Funnel display', () => {
       await widgetRequests.waitForWindow(FUNNEL, found!.window);
       const { funnel } = recruitmentFunnelPage;
       const expected = expectedFunnelTable(stages);
-      try {
-        await expect
-          .poll(() => funnel.readTable(), { timeout: FUNNEL_WIDGET_TIMEOUT_MS })
-          .toEqual(expected);
-      } catch (error) {
-        // WP23-602: the window ends before today, and the ribbon counts ATS stages as reached
-        // today. Labelled only when the table is exactly that (any other difference is new).
-        const countedToToday = expectedFunnelTable(
-          (await loadExpectedFunnel(recruitmentFunnelRepository, found!.window, localTodayIso()))
-            .stages,
-        );
-        if (
-          JSON.stringify(countedToToday) !== JSON.stringify(expected) &&
-          JSON.stringify(await funnel.readTable()) === JSON.stringify(countedToToday)
-        ) {
-          markKnownDefect(KNOWN_DEFECTS.funnelStagesCountedToToday);
-        }
-        throw error;
-      }
+      await expect
+        .poll(() => funnel.readTable(), { timeout: FUNNEL_WIDGET_TIMEOUT_MS })
+        .toEqual(expected);
       await expect(funnel.banner).toContainText(FUNNEL_COPY.syncingBannerTitle);
       for (const label of syncing) await expect(funnel.banner).toContainText(label);
     },
@@ -315,27 +294,14 @@ test.describe('WP23-85 Recruitment Funnel display', () => {
       const expected = expectedFunnelTable(
         (await loadExpectedFunnel(recruitmentFunnelRepository, window)).stages,
       );
-      const countedToToday = expectedFunnelTable(
-        (await loadExpectedFunnel(recruitmentFunnelRepository, window, today)).stages,
-      );
       console.log('Past month %o, stages differ by end date: %s', window, differs);
 
       await recruitmentFunnelPage.setCustomGlobalDateRange(window.startDate, window.endDate);
       await widgetRequests.waitForWindow(FUNNEL, window);
       const { funnel } = recruitmentFunnelPage;
-      try {
-        await expect
-          .poll(() => funnel.readTable(), { timeout: FUNNEL_WIDGET_TIMEOUT_MS })
-          .toEqual(expected);
-      } catch (error) {
-        if (
-          differs &&
-          JSON.stringify(await funnel.readTable()) === JSON.stringify(countedToToday)
-        ) {
-          markKnownDefect(KNOWN_DEFECTS.funnelStagesCountedToToday);
-        }
-        throw error;
-      }
+      await expect
+        .poll(() => funnel.readTable(), { timeout: FUNNEL_WIDGET_TIMEOUT_MS })
+        .toEqual(expected);
     },
   );
 });

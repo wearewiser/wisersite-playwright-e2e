@@ -52,8 +52,8 @@ export const PIPELINE_TREND_WEEK_LENGTH_DAYS = 7;
 export const MATCH_GLOBAL_PERIOD = 'match-global';
 
 /**
- * WP23-93 AC 1.3 comparison options. Labels are the app's copy, which words the AC's
- * "vs 3, 6, or 12 months previous" differently (D-4, PO to confirm).
+ * WP23-93 AC 1.3 comparison options. Labels are the app's copy since the WP23-563 design
+ * alignment ("3 months vs previous 3"), close to the AC's "vs 3, 6, or 12 months previous" (D-4).
  */
 export const PIPELINE_TREND_COMPARISONS: readonly {
   value: PipelineTrendComparisonValue;
@@ -61,9 +61,9 @@ export const PIPELINE_TREND_COMPARISONS: readonly {
   months: 3 | 6 | 12 | null;
 }[] = [
   { value: 'none', label: 'No comparison', months: null },
-  { value: '3-months', label: 'Compare 3 months', months: 3 },
-  { value: '6-months', label: 'Compare 6 months', months: 6 },
-  { value: '12-months', label: 'Compare 12 months', months: 12 },
+  { value: '3-months', label: '3 months vs previous 3', months: 3 },
+  { value: '6-months', label: '6 months vs previous 6', months: 6 },
+  { value: '12-months', label: '12 months vs previous 12', months: 12 },
 ];
 
 /** WP23-93 AC 1.1: the three series the chart plots, by legend / column label. */
@@ -108,3 +108,6 @@ export const NO_FILTER_RESULTS_MESSAGE = 'No results match your filters';
 
 /** Label of the summary row in the table footer. */
 export const TOTAL_ROW_LABEL = 'Total';
+
+/** WP23-618 AC1: the pinned row holding every category after a table's top rows. */
+export const ALL_OTHERS_LABEL = 'All Others';

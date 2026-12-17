@@ -167,3 +167,6 @@ export const MIN_CUSTOM_RANGE_DAYS = 7;
 
 /** How far back the window searches look for a window with the data a scenario needs. */
 export const WINDOW_SEARCH_DAYS = 400;
+
+/** WP23-772: the Full stage detail row for volume outside the four bands (never charted). */
+export const FUNNEL_OTHER_ROW_LABEL = 'Other';

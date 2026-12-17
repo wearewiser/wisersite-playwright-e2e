@@ -34,7 +34,7 @@ export class RejectionReasonsWidget {
   readonly segments: Locator;
   readonly legendRows: Locator;
 
-  constructor(page: Page) {
+  constructor(private readonly page: Page) {
     this.heading = page.getByRole('heading', {
       level: 3,
       name: PIPELINE_WIDGET_HEADINGS.rejectionReasons,
@@ -71,14 +71,19 @@ export class RejectionReasonsWidget {
   /**
    * Moves the real mouse onto one segment (legend order). An arc's box centre is usually the
    * ring's hole, so it aims at a point where the arc itself is on top. SVG is the only handle
-   * for this: the arcs have no accessible name.
+   * for this: the arcs have no accessible name. The mouse leaves the ring first, so no probed
+   * segment is enlarged over the target while that point is found.
    */
   async hoverSegment(index: number): Promise<void> {
     const segment = this.segments.nth(index);
     await segment.scrollIntoViewIfNeeded();
+    await this.page.mouse.move(0, 0);
     const position = await ownHitPoint(segment);
-    if (!position) throw new Error(`Rejection Reasons segment ${index} has no hoverable point`);
-    await segment.hover({ position });
+    const box = await segment.boundingBox();
+    if (!position || !box) {
+      throw new Error(`Rejection Reasons segment ${index} has no hoverable point`);
+    }
+    await this.page.mouse.move(box.x + position.x, box.y + position.y);
   }
 
   /**

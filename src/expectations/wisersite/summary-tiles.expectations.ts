@@ -6,21 +6,24 @@ import type {
 import type { DateWindow, SummaryTileReading } from '../../types/wisersite/source-to-hire.types';
 import { formatLocaleCount } from '../../utils/format/locale-number';
 import { previousWindow } from '../../utils/wisersite/date-window';
+import { formatPercent, roundPercent } from '../../utils/format/percent';
 
 /**
  * Independent oracle for what each Source to Hire summary tile should show (WP23-87), built
- * from the ticket's rule sheet rather than imported from the plugin:
+ * from the ticket's rule sheet rather than imported from the plugin, with its neutral bands
+ * retired by WP23-613 (developer's QA note, 3 Dec 2026: "any non-zero change is now coloured
+ * green or red ... no change still shows as neutral"):
  *
  * | Metric              | Logic rule          | Red      | Neutral    | Green    |
  * | ------------------- | ------------------- | -------- | ---------- | -------- |
- * | Total Applications  | higher = better     | < 0%     | 0–10%      | > 10%    |
- * | Total Screened      | higher = better     | < 0%     | 0–10%      | > 10%    |
- * | Total Hires         | higher = better     | < 0%     | 0–10%      | > 10%    |
- * | Average Hire Period | lower = better      | > 5%     | -5% to +5% | < -5%    |
+ * | Total Applications  | higher = better     | < 0%     | 0%         | > 0%     |
+ * | Total Screened      | higher = better     | < 0%     | 0%         | > 0%     |
+ * | Total Hires         | higher = better     | < 0%     | 0%         | > 0%     |
+ * | Average Hire Period | lower = better      | > 0%     | 0%         | < 0%     |
  *
  * plus AC 5: no comparison unless both the selected window and the one before it are fully
  * inside the tenant's data (first to last application in the warehouse), and "no change"
- * reads as `0%` in the neutral band.
+ * reads as `0.0%` in the neutral band (WP23-615: every Analytics percentage takes one decimal).
  */
 
 export type TrendState = 'positive' | 'negative' | 'neutral' | 'falsePositive' | 'falseNegative';
@@ -92,15 +95,10 @@ function pctChange(current: number, previous: number): number | null {
 
 /** WP23-87 AC 3.1: the colour band for a % change, per the rule table above. */
 export function trendStateFor(pct: number | null, higherIsBetter: boolean): TrendState {
-  if (pct == null) return 'neutral';
-  if (higherIsBetter) {
-    if (pct < 0) return 'negative';
-    if (pct > 10) return 'positive';
-    return 'neutral';
-  }
-  if (pct > 5) return 'falsePositive';
-  if (pct < -5) return 'falseNegative';
-  return 'neutral';
+  // A change is coloured only when it prints: one that reads "0.0%" is no change (WP23-613).
+  if (pct == null || roundPercent(pct) === 0) return 'neutral';
+  if (higherIsBetter) return pct > 0 ? 'positive' : 'negative';
+  return pct > 0 ? 'falsePositive' : 'falseNegative';
 }
 
 /**
@@ -115,8 +113,8 @@ export function isComparisonAvailable(previous: DateWindow, span: DataSpan | nul
 }
 
 /**
- * WP23-87 AC 1–3 and AC 5: the four tiles' value, delta, caption and colour. AC silent on
- * rounding: per app `KpiTile` whole-number % and whole days.
+ * WP23-87 AC 1–3 and AC 5: the four tiles' value, delta, caption and colour. The change takes
+ * one decimal (WP23-615); days stay whole (AC silent: per app `KpiTile`).
  */
 export function expectedSummaryTiles({
   current,
@@ -132,13 +130,15 @@ export function expectedSummaryTiles({
     const curr = read(current, key);
     const prev = previous ? read(previous, key) : null;
     const pct = curr != null && prev != null ? pctChange(curr, prev) : null;
+    // The change as it prints, one decimal half up (WP23-615); one that reads 0 is no change.
+    const shown = pct == null ? null : roundPercent(pct);
     const delta =
-      pct == null
+      shown == null
         ? null
         : {
             direction:
-              pct > 0 ? ('Up' as const) : pct < 0 ? ('Down' as const) : ('No change' as const),
-            value: pct === 0 ? '0%' : `${Math.round(Math.abs(pct))}%`,
+              shown > 0 ? ('Up' as const) : shown < 0 ? ('Down' as const) : ('No change' as const),
+            value: formatPercent(Math.abs(shown)),
           };
     return {
       key,

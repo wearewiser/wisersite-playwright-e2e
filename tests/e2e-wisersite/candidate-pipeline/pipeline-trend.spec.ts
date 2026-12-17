@@ -1,7 +1,11 @@
 import { expect, test } from '../../../src/fixtures/wisersite.fixtures';
+import { expectedComparisonMonths } from '../../../src/expectations/wisersite/trend-comparison.expectations';
+import { optionLabel } from '../../../src/utils/wisersite/option-label';
 import {
+  MATCH_GLOBAL_PERIOD,
   PIPELINE_TREND_COMPARISONS,
   PIPELINE_TREND_TIME_PERIODS,
+  PRIOR_SERIES_SUFFIX,
 } from '../../../src/constants/wisersite/candidate-pipeline.constants';
 import {
   GLOBAL_PRESETS,
@@ -15,7 +19,11 @@ import {
 import { CandidatePipelinePage } from '../../../src/pages/wisersite/candidate-pipeline.page';
 import type { GlobalPresetLabel } from '../../../src/types/wisersite/source-to-hire.types';
 import { details, markLimitedByData } from '../../../src/utils/playwright/test-annotations';
-import { nthMonthDate, resolveGlobalPreset } from '../../../src/utils/wisersite/date-window';
+import {
+  nthMonthDate,
+  resolveGlobalPreset,
+  trendChartWindow,
+} from '../../../src/utils/wisersite/date-window';
 
 /**
  * WP23-93 — Candidate Pipeline > Pipeline Trend.
@@ -71,7 +79,7 @@ test.describe('WP23-93 Pipeline Trend', () => {
           ),
           window,
           comparisonMonths: null,
-          firstDay: await candidatePipelineRepository.getFirstStatusVolumeDay(),
+          span: await candidatePipelineRepository.getStatusEventSpan(),
         });
         console.log(
           'Pipeline Trend %s months %o — SQL-derived table: %o',
@@ -132,18 +140,21 @@ test.describe('WP23-93 Pipeline Trend', () => {
           range.startDate,
           range.endDate,
         );
+        const span = await candidatePipelineRepository.getStatusEventSpan();
         const expected = months
           ? expectedPipelineTrendTable({
               daily,
               window: range,
               comparisonMonths: null,
-              firstDay: await candidatePipelineRepository.getFirstStatusVolumeDay(),
+              span,
             })
-          : expectedPipelineTrendWeeklyTable({ daily, window: range });
+          : expectedPipelineTrendWeeklyTable({ daily, window: range, span });
         console.log('Pipeline Trend period %s %o — SQL-derived table: %o', label, range, expected);
 
         await pipelineTrend.setTimePeriod(value);
-        await expect(pipelineTrend.timePeriodSelect).toHaveValue(value);
+        await expect
+          .poll(() => pipelineTrend.readSelectedTimePeriod())
+          .toBe(optionLabel(PIPELINE_TREND_TIME_PERIODS, value));
         if (expected === null) {
           markLimitedByData(
             'No pipeline activity in this period: only the empty chart was checked.',
@@ -171,7 +182,9 @@ test.describe('WP23-93 Pipeline Trend', () => {
       expect(await pipelineTrend.readComparisonOptions()).toEqual(
         PIPELINE_TREND_COMPARISONS.map((option) => option.label),
       );
-      await expect(pipelineTrend.comparisonSelect).toHaveValue('none');
+      expect(await pipelineTrend.comparison.readSelected()).toBe(
+        optionLabel(PIPELINE_TREND_COMPARISONS, 'none'),
+      );
     },
   );
 
@@ -179,10 +192,16 @@ test.describe('WP23-93 Pipeline Trend', () => {
     test(
       `S-93-05: "${preset}": each comparison shows the earlier months when there is history, and nothing otherwise`,
       details({
-        ac: ['WP23-93 AC 1.3', 'WP23-93 AC 1.3.1'],
+        ac: [
+          'WP23-93 AC 1.3',
+          'WP23-93 AC 1.3.1',
+          'WP23-513 AC 2',
+          'WP23-513 AC 4',
+          'WP23-513 AC 5',
+        ],
         title:
           'Comparisons show the right earlier figures, or nothing when there isn’t enough history',
-        what: 'Tries 3, 6 and 12 months back for each date range and checks the dotted figures against the database.',
+        what: 'For each date range, picks each comparison (3, 6 and 12 months vs the months before) and checks the chart switches to that many months, its period control locks, and the solid and dotted figures match the database.',
         variant: preset,
       }),
       async ({ candidatePipelinePage, widgetRequests, candidatePipelineRepository }) => {
@@ -192,12 +211,13 @@ test.describe('WP23-93 Pipeline Trend', () => {
         // By default ("Match Global Date Picker") the chart follows the page dates: the preset's
         // dates on the user's calendar, not the date button's text (WP23-419 D-3).
         const window = resolveGlobalPreset(preset);
-        // From the earliest day a comparison (at most 12 months back) can read.
+        // From the earliest day a comparison can read: 12 months before the last 12 months.
+        const longest = trendChartWindow(MATCH_GLOBAL_PERIOD, 12, window);
         const daily = await candidatePipelineRepository.getDailyStatusVolumes(
-          nthMonthDate(window.startDate, -12),
-          window.endDate,
+          nthMonthDate(longest.startDate, -12),
+          longest.endDate > window.endDate ? longest.endDate : window.endDate,
         );
-        const firstDay = await candidatePipelineRepository.getFirstStatusVolumeDay();
+        const span = await candidatePipelineRepository.getStatusEventSpan();
 
         for (const { value, months } of PIPELINE_TREND_COMPARISONS.filter((c) => c.months)) {
           await test.step(`comparison "${value}"`, async () => {
@@ -205,13 +225,19 @@ test.describe('WP23-93 Pipeline Trend', () => {
             // the chart showed before the switch: let the change settle before reading.
             const beforeSwitch = widgetRequests.mark();
             await pipelineTrend.setComparison(value);
-            await expect(pipelineTrend.comparisonSelect).toHaveValue(value);
+            await expect
+              .poll(() => pipelineTrend.comparison.readSelected())
+              .toBe(optionLabel(PIPELINE_TREND_COMPARISONS, value));
             await widgetRequests.waitForQuiet(beforeSwitch);
+            // WP23-513 AC 4: the period control locks, showing the comparison's own period.
+            await expect(pipelineTrend.timePeriod.button).toBeDisabled();
+            expect(await pipelineTrend.readSelectedTimePeriod()).toBe(`Last ${months} months`);
+            // WP23-513 AC 2: the chart plots the last N months against the N months before.
             const expected = expectedPipelineTrendTable({
               daily,
-              window,
+              window: trendChartWindow(MATCH_GLOBAL_PERIOD, months, window),
               comparisonMonths: months,
-              firstDay,
+              span,
             });
             console.log('Pipeline Trend %s / %s — SQL-derived table: %o', preset, value, expected);
             if (expected === null) {
@@ -224,6 +250,18 @@ test.describe('WP23-93 Pipeline Trend', () => {
             await expect
               .poll(() => pipelineTrend.readTable(), { timeout: WIDGET_TIMEOUT_MS })
               .toEqual(expected);
+            // WP23-513 AC 3: a drawn comparison names each month's comparison month.
+            const drawsComparison = Object.keys(Object.values(expected)[0] ?? {}).some((key) =>
+              key.endsWith(PRIOR_SERIES_SUFFIX),
+            );
+            if (drawsComparison) {
+              expect(await pipelineTrend.readComparisonMonths()).toEqual(
+                expectedComparisonMonths(
+                  trendChartWindow(MATCH_GLOBAL_PERIOD, months!, window),
+                  months!,
+                ),
+              );
+            }
           });
         }
       },

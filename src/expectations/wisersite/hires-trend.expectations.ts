@@ -7,7 +7,6 @@ import type {
 import {
   groupByMonthBucket,
   monthBuckets,
-  monthOf,
   priorMonthBuckets,
 } from '../../utils/wisersite/date-window';
 
@@ -35,15 +34,16 @@ function hiresBySourcePerBucket(
  *   (WP23-419 D-1, fixed b31efaa);
  * - plots the top 6 sources by hires within the window (sources with no hires there are not
  *   plotted; ties break alphabetically);
- * - a month/source with no applications at all is a gap ("No data"), not a 0;
+ * - a month with no hires reads 0 for every plotted source (WP23-610), once the month reaches
+ *   the first day the chart's data holds; a month wholly before it is a gap ("No data", AC
+ *   silent on that edge: per app `shapeHiresTrendBySource.ts`);
  * - a comparison adds one `"<source> (prior)"` series per plotted source, each month reading the
- *   same days `comparisonMonths` earlier (`priorMonthBuckets`) — unless the prior window starts
- *   in a month before the earliest month of the chart's data, or every prior point is a gap
- *   (AC 5: no comparison line). A source whose own prior points are all gaps gets no prior
- *   column.
+ *   same days `comparisonMonths` earlier (`priorMonthBuckets`). A prior month counts only when it
+ *   starts on or after the data's first day (else a gap), and the comparison is drawn only when
+ *   some prior point is above zero (AC 5 / WP23-513 AC5: gaps and zeros are both "no data").
  *
  * Returns the chart's accessible table shape: `{ [month]: { [seriesLabel]: hires | null } }`,
- * or `null` when the chart should show its "No data for this period" empty state.
+ * or `null` when the window has no hires at all (no line to plot).
  */
 export function expectedHiresTrendTable({
   rows,
@@ -60,6 +60,10 @@ export function expectedHiresTrendTable({
 }): HiresByMonthTable | null {
   const buckets = monthBuckets(window);
   const byBucket = hiresBySourcePerBucket(rows, buckets);
+  const firstDay = rows.reduce<string | null>(
+    (min, row) => (min === null || row.day < min ? row.day : min),
+    null,
+  );
 
   const totals = new Map<string, number>();
   for (const bySource of byBucket) {
@@ -72,41 +76,39 @@ export function expectedHiresTrendTable({
     .map(([source]) => source);
   if (top.length === 0) return null;
 
+  const valueIn = (bySource: Map<string, number>, source: string, covered: boolean) =>
+    bySource.get(source) ?? (covered ? 0 : null);
+
   const table: HiresByMonthTable = {};
   buckets.forEach((bucket, index) => {
+    const covered = firstDay !== null && bucket.endDate >= firstDay;
     table[bucket.month] = Object.fromEntries(
-      top.map((source) => [source, byBucket[index]!.get(source) ?? null]),
+      top.map((source) => [source, valueIn(byBucket[index]!, source, covered)]),
     );
   });
 
   if (comparisonMonths != null) {
     const priorBuckets = priorMonthBuckets(window, comparisonMonths);
-    const earliestMonth = rows.reduce<string | null>(
-      (min, row) => (!min || monthOf(row.day) < min ? monthOf(row.day) : min),
-      null,
+    const priorCovered = priorBuckets.map(
+      ({ startDate, endDate }) =>
+        firstDay !== null && startDate <= endDate && startDate >= firstDay,
     );
-    const priorStartsBeforeHistory =
-      earliestMonth !== null && priorBuckets[0]!.month < earliestMonth;
-    if (!priorStartsBeforeHistory) {
-      const priorByBucket = hiresBySourcePerBucket(rows, priorBuckets);
-      // A prior line with no point at all isn't drawn or listed (AC silent: per app
-      // `LineGraph.tsx:222-224`, which keeps only series with a value).
-      const withPrior = top.filter((source) =>
-        priorByBucket.some((bySource) => bySource.has(source)),
-      );
-      if (withPrior.length > 0) {
+    const priorByBucket = hiresBySourcePerBucket(rows, priorBuckets).map((bySource, index) =>
+      priorCovered[index] ? bySource : new Map<string, number>(),
+    );
+    const prior = top.map((source) =>
+      priorByBucket.map((bySource, index) => valueIn(bySource, source, priorCovered[index]!)),
+    );
+    // Drawn only when some prior point is above zero; a line with no point at all isn't listed
+    // (AC silent: per app `LineGraph`, which keeps only series with a value).
+    if (prior.some((values) => values.some((value) => (value ?? 0) > 0))) {
+      top.forEach((source, sourceIndex) => {
+        const values = prior[sourceIndex]!;
+        if (values.every((value) => value === null)) return;
         buckets.forEach((bucket, index) => {
-          table[bucket.month] = {
-            ...table[bucket.month],
-            ...Object.fromEntries(
-              withPrior.map((source) => [
-                `${source}${PRIOR_SUFFIX}`,
-                priorByBucket[index]!.get(source) ?? null,
-              ]),
-            ),
-          };
+          table[bucket.month]![`${source}${PRIOR_SUFFIX}`] = values[index]!;
         });
-      }
+      });
     }
   }
 

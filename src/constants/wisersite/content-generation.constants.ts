@@ -79,6 +79,8 @@ export const CONTENT_GENERATION_COPY = {
   /** WP23-108 AC 7: words that would mean a grade is shown. */
   grade: /\bgrade\b|\bscore\b/i,
   viewMore: 'View more',
+  /** WP23-286 AC 3: "Showing 10 of 117 generations". */
+  showingCount: /^Showing (\d+) of (\d+) generations$/,
   closePreview: 'Close preview',
 } as const;
 

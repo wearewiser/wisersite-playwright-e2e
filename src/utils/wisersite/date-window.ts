@@ -128,6 +128,23 @@ export function widgetDayWindow(
 }
 
 /**
+ * WP23-513 AC2 / AC4: the days a monthly trend chart plots. With a comparison it charts its own
+ * last N months (the period control is locked, showing that period), against the N months just
+ * before; with none, the widget's own period (`widgetDayWindow`).
+ */
+export function trendChartWindow(
+  timePeriod: WidgetPresetValue,
+  comparisonMonths: 3 | 6 | 12 | null,
+  globalRange: DateWindow,
+  now: Date = new Date(),
+): DateWindow {
+  if (comparisonMonths !== null) {
+    return resolveGlobalPreset(`Last ${comparisonMonths} months` as GlobalPresetLabel, now);
+  }
+  return widgetDayWindow(timePeriod, globalRange, now);
+}
+
+/**
  * The calendar months `window` touches, each clipped to the window's days: a monthly chart's
  * part first / last month counts only the days inside the range (WP23-419 D-1, fixed b31efaa).
  */

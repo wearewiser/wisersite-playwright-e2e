@@ -234,7 +234,7 @@ test.describe('WP23-198 Pipeline by Source', () => {
       await expect
         .poll(() => pipelineBySource.readReading(), { timeout: WIDGET_TIMEOUT_MS })
         .toEqual(pipelineBySourceReading(top));
-      await expect(pipelineBySource.sourceFilter.locator('option')).toHaveText([
+      expect(await pipelineBySource.readFilterOptions()).toEqual([
         ALL_SOURCES_LABEL,
         ...pipelineSourceFilterOptions(top),
       ]);

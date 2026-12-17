@@ -3,7 +3,6 @@ import type {
   SourcePerformanceRow,
   StageSummaryReading,
 } from '../../../../types/wisersite/recruitment-funnel.types';
-import { matchTextColourToken } from '../../../../utils/dom/css';
 import { snapshotTableBodyRows } from '../../../../utils/playwright/table-snapshot';
 
 /**
@@ -84,14 +83,6 @@ export class FullStageDetail {
   /** Rendered text colour of a summary figure (the colour the user sees). */
   async readSummaryColour(term: string): Promise<string> {
     return this.summaryValue(term).evaluate((el) => getComputedStyle(el).color);
-  }
-
-  /** Whether a summary figure is painted in the board's warning tone (`--tone-warning`). */
-  async summaryShowsWarningTone(term: string): Promise<boolean> {
-    return (
-      (await matchTextColourToken(this.summaryValue(term), { warning: '--tone-warning' })) ===
-      'warning'
-    );
   }
 
   async readSummary(): Promise<StageSummaryReading> {

@@ -1,8 +1,8 @@
 import { devices } from '@playwright/test';
 import { expect, test } from '../../../src/fixtures/wisersite.fixtures';
-import { KNOWN_DEFECTS } from '../../../src/constants/wisersite/known-defects.constants';
 import {
   CHARTED_SOURCES,
+  FUNNEL_OTHER_ROW_LABEL,
   FUNNEL_COPY,
   FUNNEL_STAGES,
   FUNNEL_WIDGET_KEYS,
@@ -10,18 +10,15 @@ import {
 } from '../../../src/constants/wisersite/recruitment-funnel.constants';
 import { GLOBAL_PRESETS } from '../../../src/constants/wisersite/source-to-hire.constants';
 import {
-  ARRIVAL_TOLERANCE_PERCENT,
-  arrivalMismatch,
+  expectedArrivalLine,
   expectedFunnelTable,
   expectedSourcePerformance,
   expectedStageFlows,
   expectedStagePanels,
   firstExpandableSource,
-  flowMismatches,
   subSourceRows,
-  type FlowMismatch,
 } from '../../../src/expectations/wisersite/recruitment-funnel.expectations';
-import { details, markKnownDefect } from '../../../src/utils/playwright/test-annotations';
+import { details } from '../../../src/utils/playwright/test-annotations';
 import { resolveGlobalPreset } from '../../../src/utils/wisersite/date-window';
 import { loadExpectedFunnel } from '../../../src/utils/wisersite/funnel-oracle';
 
@@ -43,7 +40,11 @@ import { loadExpectedFunnel } from '../../../src/utils/wisersite/funnel-oracle';
  */
 
 const FUNNEL = FUNNEL_WIDGET_KEYS.funnel;
-const CATEGORY_LABELS: readonly string[] = CHARTED_SOURCES.map((s) => s.label);
+// The four bands, then the "Other" row Full stage detail lists when there is any (WP23-772).
+const CATEGORY_LABELS: readonly string[] = [
+  ...CHARTED_SOURCES.map((s) => s.label),
+  FUNNEL_OTHER_ROW_LABEL,
+];
 
 test.describe('WP23-86 stage summary and pin', () => {
   // Every test starts on the last 12 months, with the funnel showing the warehouse's figures
@@ -130,7 +131,7 @@ test.describe('WP23-86 stage summary and pin', () => {
     details({
       ac: ['WP23-86 AC 1.4'],
       title: 'A stage’s summary shows the % arrived from the previous stage',
-      what: 'On the last 12 months, clicks each stage and checks the % of the previous stage that arrived here against the database (within half a point, as the summary rounds it): none for Reach. It can be over 100% (PO, WP23-357).',
+      what: 'On the last 12 months, clicks each stage and checks the % of the previous stage that arrived here against the database, to one decimal place: none for Reach. It can be over 100% (PO, WP23-357).',
     }),
     async ({ recruitmentFunnelPage, recruitmentFunnelRepository }) => {
       const { funnel } = recruitmentFunnelPage;
@@ -138,9 +139,8 @@ test.describe('WP23-86 stage summary and pin', () => {
       const { stages } = await loadExpectedFunnel(recruitmentFunnelRepository, window);
       const flows = expectedStageFlows(stages);
 
-      const readings: { stage: string; shown: string | null; sql: string }[] = [];
-      const mismatches = new Set<FlowMismatch>();
-      const wrong: typeof readings = [];
+      const shown: { stage: string; arrival: string | null }[] = [];
+      const expected: typeof shown = [];
       for (const [index, stage] of FUNNEL_STAGES.entries()) {
         const flow = flows[index];
         if (!flow) continue;
@@ -153,43 +153,23 @@ test.describe('WP23-86 stage summary and pin', () => {
           expect(arrival).toContain(FUNNEL_COPY.noValue);
           continue;
         }
-        const { arrivedPercent } = flow;
-        const reading = {
+        shown.push({ stage: stage.label, arrival });
+        expected.push({
           stage: stage.label,
-          shown: arrival,
-          sql: arrivedPercent === null ? FUNNEL_COPY.noValue : `${arrivedPercent.toFixed(2)}%`,
-        };
-        readings.push(reading);
-        const issue = arrivalMismatch(
-          stage.label,
-          arrival,
-          arrivedPercent,
-          FUNNEL_STAGES[index - 1]!.label,
-        );
-        if (issue) {
-          mismatches.add(issue);
-          wrong.push(reading);
-        }
+          arrival: expectedArrivalLine(flow.arrivedPercent, FUNNEL_STAGES[index - 1]!.label),
+        });
       }
-      console.log('Arrival lines: %o', readings);
-
-      // Labels only when every difference is one a defect explains (else it's a new failure).
-      if (!mismatches.has('other') && mismatches.has('careerSiteViewsDash')) {
-        markKnownDefect(KNOWN_DEFECTS.funnelCareerSiteViewsFlowDashed);
-      }
-      expect(
-        wrong,
-        `stages whose "% arrived" isn't "<SQL % ± ${ARRIVAL_TOLERANCE_PERCENT}> arrived from <previous stage>"`,
-      ).toEqual([]);
+      console.log('Arrival lines: %o', shown);
+      expect(shown).toEqual(expected);
     },
   );
 
   test(
-    "S-86-05 the summary's stage flow shows lost candidates, % drop and cumulative drop as whole numbers",
+    "S-86-05 the summary's stage flow shows lost candidates, % drop and cumulative drop",
     details({
       ac: ['WP23-86 AC 1.6'],
       title: 'A stage’s summary shows how many were lost since the previous stage',
-      what: 'On the last 12 months, clicks each stage and compares the number lost from the previous stage, the % drop and the cumulative drop since Reach with the database, as whole numbers.',
+      what: 'On the last 12 months, clicks each stage and compares the number lost from the previous stage, the % drop and the cumulative drop since Reach with the database, percentages to one decimal place.',
     }),
     async ({ recruitmentFunnelPage, recruitmentFunnelRepository }) => {
       const { funnel } = recruitmentFunnelPage;
@@ -213,15 +193,6 @@ test.describe('WP23-86 stage summary and pin', () => {
         });
       }
       console.log('Stage flow: %o', readings);
-
-      // Labels only when every difference is one a defect explains (else it's a new failure).
-      const mismatches = flowMismatches(readings, expected);
-      if (!mismatches.has('other') && mismatches.has('careerSiteViewsDash')) {
-        markKnownDefect(KNOWN_DEFECTS.funnelCareerSiteViewsFlowDashed);
-      }
-      if (!mismatches.has('other') && mismatches.has('decimalUnderTen')) {
-        markKnownDefect(KNOWN_DEFECTS.funnelHoverDecimals);
-      }
       expect(readings).toEqual(expected);
     },
   );

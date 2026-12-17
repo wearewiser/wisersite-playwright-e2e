@@ -197,8 +197,9 @@ test.describe('WP23-87 Source to Hire summary statistics', () => {
     },
   );
 
-  // AC 3: one custom range per colour band of Total Applications, chosen from the warehouse:
-  // both periods inside the data, so the comparison shows and the band itself is checked.
+  // AC 3 (bands retired by WP23-613: a rise is green, a fall red, only no change white): one
+  // custom range per colour of Total Applications, chosen from the warehouse, both periods
+  // inside the data, so the comparison shows and the colour itself is checked.
   const BANDS: {
     band: TrendState;
     colour: string;
@@ -229,7 +230,7 @@ test.describe('WP23-87 Source to Hire summary statistics', () => {
       details({
         ac: ['WP23-87 AC 3.1', 'WP23-87 AC 3.2'],
         title: 'Green, white and red colours follow the rules',
-        what: 'Finds real date ranges where applications rose by more than 10%, stayed within 0–10%, or fell, and checks each colour and graph.',
+        what: 'Finds real date ranges where applications rose, stayed exactly the same, or fell (any change is green or red since WP23-613), and checks each colour and graph.',
         variant: colour,
       }),
       async ({ sourceToHirePage, widgetRequests, sourceToHireRepository }) => {
@@ -309,7 +310,8 @@ test.describe('WP23-87 Source to Hire summary statistics', () => {
       // WP23-156 AC 1.2 / WP23-157 AC 3: both source widgets disappear rather than rendering empty.
       await expect(sourceToHirePage.applicationsBySource.heading).toHaveCount(0);
       await expect(sourceToHirePage.hireDistribution.heading).toHaveCount(0);
-      await expect(sourceToHirePage.hiresTrend.emptyState).toBeVisible();
+      // WP23-427: Hires Trend follows the global dates by default, so with no hires it is left off.
+      await expect(sourceToHirePage.hiresTrend.heading).toHaveCount(0);
       await expect(sourceToHirePage.sourcePerformance.emptyState).toBeVisible();
     },
   );

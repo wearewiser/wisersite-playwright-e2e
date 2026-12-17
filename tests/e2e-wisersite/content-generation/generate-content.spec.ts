@@ -6,7 +6,10 @@
  *    go back to the brief and amend it; 6.2 Copy puts the text on the clipboard. AC 7: no grade.
  *  - AC 8 / 8.1 and WP23-286 AC 2: one click = one log row and one new Recent Generations row,
  *    with the title, type and tone the user chose (WP23-286 AC 1.1, 1.2, 4.1).
- * Runs exactly ONE generation per run (no retries) so the tenant's shared allowance isn't spent.
+ *  - WP23-286 AC 1.3: a new generation written as a bulleted list shows its real word count
+ *    (bullets aren't words), so the count is checked on content made by this run, not only on
+ *    rows saved earlier (those are S-286-02).
+ * Runs exactly TWO generations per run (no retries) so the tenant's shared allowance isn't spent.
  */
 import { expect, test } from '../../../src/fixtures/wisersite.fixtures';
 import {
@@ -19,11 +22,17 @@ import {
 import {
   datesShowUtcDay,
   expectedShortDate,
+  expectedWordCount,
+  listMarkerCount,
   wordsOf,
 } from '../../../src/expectations/wisersite/content-generation.expectations';
 import { GenerationRequestTracker } from '../../../src/network/wisersite/generation-request-tracker';
 import { KNOWN_DEFECTS } from '../../../src/constants/wisersite/known-defects.constants';
-import { details, markKnownDefect } from '../../../src/utils/playwright/test-annotations';
+import {
+  details,
+  markKnownDefect,
+  markLimitedByData,
+} from '../../../src/utils/playwright/test-annotations';
 import { uniqueGenerationTitle } from '../../../src/utils/wisersite/text-input';
 
 /** A non-default type and tone, so the log proves the user's choice was used. */
@@ -31,6 +40,9 @@ const CONTENT_TYPE = CONTENT_TYPE_OPTIONS[2];
 const TONE = TONE_OPTIONS[4];
 const BRIEF =
   'Write a short benefits section for warehouse team members covering flexible shifts, paid training, a pension scheme and an employee wellbeing programme.';
+/** Asks for a bulleted list, so the word count meets list markers (WP23-286 AC 1.3, WP23-484). */
+const BULLETED_BRIEF =
+  'Write a benefits section for warehouse team members as a bulleted list of six benefits: flexible shifts, paid training, pension, wellbeing programme, staff discount and free parking.';
 
 test.describe('Content Generation: generate content (WP23-108, WP23-286)', () => {
   test.describe.configure({ retries: 0 });
@@ -139,6 +151,59 @@ test.describe('Content Generation: generate content (WP23-108, WP23-286)', () =>
       expect(shownDate).toBe(expectedShortDate(logged!.generatedAt, timeZone));
       await expect(recent.viewButton(title)).toHaveCount(1);
       expect(requests.count(), 'still only one generation request').toBe(1);
+    },
+  );
+
+  test(
+    'S-286-07 a new generation shows its real word count',
+    details({
+      ac: ['WP23-286 AC 1.3'],
+      title: 'A new generation shows its real word count',
+      what: 'Generates content written as a bulleted list, then checks its Words number in Recent Generations equals the words in the saved text (bullet points aren’t words).',
+    }),
+    async ({ contentGenerationPage, contentGenerationRepository }) => {
+      test.setTimeout(GENERATION_TIMEOUT_MS + 60_000);
+      const { composer, output, recent } = contentGenerationPage;
+      const title = uniqueGenerationTitle('E2E word count check');
+      // Allow for clock skew between this machine and the database.
+      const since = new Date(Date.now() - 5 * 60_000);
+
+      await composer.fill(title, BULLETED_BRIEF);
+      await composer.generate();
+      await expect(output.copyButton).toBeEnabled({ timeout: GENERATION_TIMEOUT_MS });
+
+      await expect
+        .poll(
+          async () =>
+            (
+              await contentGenerationRepository.getGenerationsByTitleSince(
+                CONTENT_TENANT.warehouseKey,
+                title,
+                since,
+              )
+            ).length,
+          { timeout: 30_000 },
+        )
+        .toBe(1);
+      const [logged] = await contentGenerationRepository.getGenerationsByTitleSince(
+        CONTENT_TENANT.warehouseKey,
+        title,
+        since,
+      );
+      const bullets = listMarkerCount(logged!.content);
+      console.log('New generation: %d bullet points', bullets);
+      if (bullets === 0) {
+        markLimitedByData(
+          'the AI wrote no bullet points this time, so only plain text was counted',
+        );
+      }
+
+      await contentGenerationPage.reload();
+      await expect
+        .poll(async () => (await recent.readRows()).some((row) => row.title === title))
+        .toBe(true);
+      const row = (await recent.readRows()).find((shown) => shown.title === title);
+      expect(row?.words).toBe(expectedWordCount(logged!.content));
     },
   );
 });

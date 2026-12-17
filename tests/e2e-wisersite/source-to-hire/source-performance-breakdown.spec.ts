@@ -1,4 +1,5 @@
 import { expect, test } from '../../../src/fixtures/wisersite.fixtures';
+import { optionLabel } from '../../../src/utils/wisersite/option-label';
 import { SUSPECTED_DEFECTS } from '../../../src/constants/wisersite/known-defects.constants';
 import {
   GLOBAL_PRESETS,
@@ -74,7 +75,9 @@ test.describe('WP23-159 Source Performance Breakdown', () => {
       test.skip(expected.length === 0, 'No applications in the last 12 months to tabulate.');
 
       await widget.waitForRows();
-      await expect(widget.timePeriodSelect).toHaveValue('match-global');
+      await expect
+        .poll(() => widget.timePeriod.readSelected())
+        .toBe(optionLabel(WIDGET_TIME_PERIODS, 'match-global'));
       await expect
         .poll(async () => rowsBySource(await widget.readRows()), { timeout: WIDGET_TIMEOUT_MS })
         .toEqual(rowsBySource(expected));
@@ -107,7 +110,7 @@ test.describe('WP23-159 Source Performance Breakdown', () => {
       const widget = sourceToHirePage.sourcePerformance;
       await sourceToHirePage.summary.waitForLoaded();
       expect(await widget.readColumnHeaders()).toEqual(SOURCE_PERFORMANCE_COLUMNS);
-      await expect(widget.timePeriodSelect.locator('option')).toHaveText(
+      expect(await widget.timePeriod.readOptions()).toEqual(
         WIDGET_TIME_PERIODS.map((option) => option.label),
       );
     },
@@ -238,11 +241,15 @@ test.describe('WP23-159 Source Performance Breakdown', () => {
       await sourceToHirePage.summary.waitForLoaded();
       await sourceToHirePage.selectGlobalDatePreset('Last 12 months');
       await widget.setTimePeriod('last-30-days');
-      await expect(widget.timePeriodSelect).toHaveValue('last-30-days');
+      await expect
+        .poll(() => widget.timePeriod.readSelected())
+        .toBe(optionLabel(WIDGET_TIME_PERIODS, 'last-30-days'));
 
       await sourceToHirePage.selectGlobalDatePreset('Last 6 months');
       const globalRange = resolveGlobalPreset('Last 6 months');
-      await expect(widget.timePeriodSelect).toHaveValue('match-global');
+      await expect
+        .poll(() => widget.timePeriod.readSelected())
+        .toBe(optionLabel(WIDGET_TIME_PERIODS, 'match-global'));
       await widgetRequests.waitForWindow('sourcePerformanceBreakdown', globalRange);
 
       const expected = expectedSourcePerformanceRows(

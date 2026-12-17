@@ -19,6 +19,8 @@ export class RecentGenerationsComponent {
   readonly table: Locator;
   readonly bodyRows: Locator;
   readonly viewMoreButton: Locator;
+  /** "Showing 10 of N generations" (WP23-286 AC 3). */
+  readonly showingCount: Locator;
 
   constructor(page: Page) {
     this.heading = page.getByRole('heading', {
@@ -29,6 +31,7 @@ export class RecentGenerationsComponent {
     this.root = sectionCard(this.heading);
     this.table = this.root.getByRole('table');
     this.bodyRows = this.table.locator('tbody tr');
+    this.showingCount = this.root.getByText(CONTENT_GENERATION_COPY.showingCount);
     this.viewMoreButton = this.root.getByRole('button', {
       name: CONTENT_GENERATION_COPY.viewMore,
       exact: true,
@@ -66,6 +69,14 @@ export class RecentGenerationsComponent {
   async readTopRowSummary(): Promise<Pick<RecentGenerationRow, 'title' | 'type' | 'tone'> | null> {
     const top = await this.readTopRow();
     return top && { title: top.title, type: top.type, tone: top.tone };
+  }
+
+  /** "Showing 10 of 117 generations" → { shown: 10, total: 117 }. */
+  async readShowingCount(): Promise<{ shown: number; total: number }> {
+    const match = (await this.showingCount.innerText())
+      .trim()
+      .match(CONTENT_GENERATION_COPY.showingCount);
+    return { shown: Number(match?.[1] ?? NaN), total: Number(match?.[2] ?? NaN) };
   }
 
   async readSortDirection(column: RecentGenerationColumn): Promise<SortDirection> {

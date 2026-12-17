@@ -1,4 +1,5 @@
 import {
+  ALL_OTHERS_LABEL,
   PIPELINE_TOP_N,
   TOTAL_ROW_LABEL,
 } from '../../constants/wisersite/candidate-pipeline.constants';
@@ -13,8 +14,21 @@ import type {
   PipelineBySourceReading,
 } from '../../types/wisersite/candidate-pipeline.types';
 import { formatLocaleCount } from '../../utils/format/locale-number';
+import { formatPercent } from '../../utils/format/percent';
 
-type Counts = Omit<PipelineSourceCounts, 'source'>;
+type Counts = Omit<PipelineSourceCounts, 'source' | 'unclassified'>;
+
+/** A row the table shows: a ranked source, or the pinned "All Others" row (WP23-618 AC2). */
+export type PipelineTableRow = PipelineSourceCounts & { pinned?: true };
+
+const COUNT_KEYS = [
+  'applications',
+  'screened',
+  'stage1Interview',
+  'offered',
+  'confirmed',
+  'rejected',
+] as const;
 
 /** WP23-198 AC 2.1.8: confirmed / total applied, as a 0–100 percentage (0 when nothing applied). */
 function conversionRate({ confirmed, applications }: Counts): number {
@@ -23,8 +37,7 @@ function conversionRate({ confirmed, applications }: Counts): number {
 
 /**
  * WP23-198 AC 2.1.1–2.1.3, 2.1.5–2.1.8: one row as displayed. Counts in en-GB grouping, the
- * conversion rate to one decimal place with "%" (AC silent on rounding: per app
- * `PipelineBySource.tsx:23`).
+ * conversion rate as every Analytics percentage (WP23-615: one decimal, half up).
  */
 function displayRow(label: string, counts: Counts): PipelineBySourceDisplayRow {
   return [
@@ -35,7 +48,7 @@ function displayRow(label: string, counts: Counts): PipelineBySourceDisplayRow {
     formatLocaleCount(counts.offered),
     formatLocaleCount(counts.confirmed),
     formatLocaleCount(counts.rejected),
-    `${conversionRate(counts).toFixed(1)}%`,
+    formatPercent(conversionRate(counts)),
   ];
 }
 
@@ -43,17 +56,15 @@ function displayRow(label: string, counts: Counts): PipelineBySourceDisplayRow {
  * WP23-198 AC 2.1 "and in total": the sum of the rows shown, conversion = summed confirmed /
  * summed applications (D-10: rows shown, as decided in WP23-327).
  */
+function sumCounts(rows: PipelineSourceCounts[]): Counts {
+  return Object.fromEntries(
+    COUNT_KEYS.map((key) => [key, rows.reduce((total, row) => total + row[key], 0)]),
+  ) as Counts;
+}
+
 function totalRow(rows: PipelineSourceCounts[]): PipelineBySourceDisplayRow | null {
   if (rows.length === 0) return null;
-  const sum = (key: keyof Counts) => rows.reduce((total, row) => total + row[key], 0);
-  return displayRow(TOTAL_ROW_LABEL, {
-    applications: sum('applications'),
-    screened: sum('screened'),
-    stage1Interview: sum('stage1Interview'),
-    offered: sum('offered'),
-    confirmed: sum('confirmed'),
-    rejected: sum('rejected'),
-  });
+  return displayRow(TOTAL_ROW_LABEL, sumCounts(rows));
 }
 
 /** WP23-198 AC 2.1: the displayed table for `rows`, in the order given, with its Total row. */
@@ -62,15 +73,26 @@ export function pipelineBySourceReading(rows: PipelineSourceCounts[]): PipelineB
 }
 
 /**
- * WP23-198 AC 2.1 / 2.2: the top 6 sources by applications, high to low (the default sort),
- * ties by source name (AC silent: per app `shapePipelineBySource.ts:82`). Sources with no
- * applications are left out.
+ * WP23-198 AC 2.1 / 2.2 and WP23-618 AC1, AC2, AC6: the rows the table shows. The top 6
+ * classified sources by applications, high to low (the default sort), ties by source name (AC
+ * silent: per app `shapePipelineBySource.ts`), then one pinned "All Others" row holding every
+ * source after the 6th plus the unclassified applications, when there is any. A source
+ * literally named "Other" ranks like any other (WP23-618 AC3). Sources with no applications are
+ * left out.
  */
-export function topPipelineSources(rows: PipelineSourceCounts[]): PipelineSourceCounts[] {
-  return rows
-    .filter((row) => row.applications > 0)
-    .sort((a, b) => b.applications - a.applications || a.source.localeCompare(b.source))
-    .slice(0, PIPELINE_TOP_N);
+export function topPipelineSources(rows: PipelineSourceCounts[]): PipelineTableRow[] {
+  const ranked = rows
+    .filter((row) => !row.unclassified && row.applications > 0)
+    .sort((a, b) => b.applications - a.applications || a.source.localeCompare(b.source));
+  const grouped = [
+    ...ranked.slice(PIPELINE_TOP_N),
+    ...rows.filter((row) => row.unclassified && row.applications > 0),
+  ];
+  const shown: PipelineTableRow[] = ranked.slice(0, PIPELINE_TOP_N);
+  if (grouped.length > 0) {
+    shown.push({ source: ALL_OTHERS_LABEL, ...sumCounts(grouped), pinned: true });
+  }
+  return shown;
 }
 
 const SORT_VALUE: Record<PipelineBySourceColumn, (row: PipelineSourceCounts) => number | string> = {
@@ -87,15 +109,17 @@ const SORT_VALUE: Record<PipelineBySourceColumn, (row: PipelineSourceCounts) => 
 /**
  * WP23-198 AC 2.2: `rows` (in default order) sorted by `column`. Numbers compare numerically,
  * text with en-GB collation; ties keep their default order in both directions (AC silent on
- * ties and collation: per app `DataTable.tsx:190-194, 323-324`).
+ * ties and collation: per app `DataTable.tsx`). The "All Others" row stays last under any sort
+ * (WP23-618 AC2).
  */
 export function sortPipelineSources(
-  rows: PipelineSourceCounts[],
+  rows: PipelineTableRow[],
   column: PipelineBySourceColumn,
   direction: 'asc' | 'desc',
-): PipelineSourceCounts[] {
+): PipelineTableRow[] {
   const value = SORT_VALUE[column];
   return [...rows].sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? 1 : -1;
     const x = value(a);
     const y = value(b);
     const cmp =
